@@ -1,0 +1,513 @@
+(function () {
+  const { R, T, H, EQ, D, W, NOTE, TABLE, MC, MS, NUM, DER, CITE } = Course.h;
+
+  /* All equations below were checked against the arXiv PDFs (pdftotext) and ar5iv LaTeX sources.
+     Equation numbers are the papers' own. Where the paper has a typo or is unnumbered, a NOTE says so. */
+
+  Course.module({
+    id: 'm9', n: 9, title: '论文阅读室', short: '论文阅读室', en: 'Paper reading room', hours: '4 h',
+    targets: [
+      { id: '9a', text: 'Transformer（Vaswani et al. 2017）：读懂 Attention、MultiHead、FFN、正弦位置编码及全部形状' },
+      { id: '9b', text: 'Adam（Kingma & Ba 2015）与 AdamW（Loshchilov & Hutter 2019）的算法框逐行可读' },
+      { id: '9c', text: 'LoRA（Hu et al. 2022）的低秩更新与 RoPE（Su et al. 2021）的旋转位置编码' },
+      { id: '9d', text: 'VAE（Kingma & Welling 2014）的 ELBO 与 DDPM（Ho et al. 2020）的前向过程与 $L_{\\mathrm{simple}}$' },
+      { id: '9e', text: 'PPO（Schulman et al. 2017）、InstructGPT 奖励模型与 RL 目标（Ouyang et al. 2022）、DPO（Rafailov et al. 2023）' },
+      { id: '9f', text: '对比与检索：InfoNCE（van den Oord et al. 2018）、CLIP（Radford et al. 2021）、DPR（Karpukhin et al. 2020）、RAG（Lewis et al. 2020）' },
+    ],
+    units: [
+      /* ------------------------------------------------------------------ 9.1 */
+      {
+        id: '9.1', title: 'Attention Is All You Need', en: 'Vaswani et al., 2017', min: 30, t: ['9a'],
+        blocks: [
+          CITE({ title: 'Attention Is All You Need', authors: 'Vaswani, Shazeer, Parmar, Uszkoreit, Jones, Gomez, Kaiser, Polosukhin', year: 2017, venue: 'NeurIPS 2017', where: '§3.1；§3.2.1 Eq. (1)；§3.2.2（无编号）；§3.3 Eq. (2)；§3.5（无编号）；§5.3 Eq. (3)', url: 'https://arxiv.org/abs/1706.03762' }),
+          T`论文用**行向量约定**：$n$ 个 query 堆成 $Q$ 的行，所以写 $QK^T$、$xW_1$。上标 $T$ 就是转置 $\top$。`,
+          D(R`⟦att:\mathrm{Attention}(Q,K,V)⟧ = ⟦sm:\mathrm{softmax}\Big(⟦sc:\frac{⟦qk:Q⟦kt:K^T⟧⟧}{⟦sq:\sqrt{d_k}⟧}⟧\Big)⟧⟦v:V⟧ \qquad (1)`, {
+            att: [R`输出`, R`$\mathbb{R}^{n\times d_v}$`, 'attention of Q, K, V', R`每个 query 得到 values 的加权平均`],
+            sm: [R`注意力权重`, R`$\mathbb{R}^{n\times m}$，**按行** softmax，每行和为 1`, 'softmax of Q K transpose over root d k', R`第 $i$ 行是第 $i$ 个 query 在 $m$ 个 key 上的分布`],
+            sc: [R`缩放后的分数`, R`$\mathbb{R}^{n\times m}$`, 'Q K transpose over root d k', R`softmax 的输入（logits）；解码器自注意力在这里把非法位置置为 $-\infty$`],
+            qk: [R`所有 query–key 点积`, R`$(n\times d_k)(d_k\times m)=n\times m$`, 'Q K transpose', R`第 $(i,j)$ 项 $=q_i\cdot k_j$`],
+            kt: [R`key 矩阵的转置`, R`$K\in\mathbb{R}^{m\times d_k}$，$K^T\in\mathbb{R}^{d_k\times m}$`, 'K transpose', R`论文用 $^T$，本课程写 $^\top$`],
+            sq: [R`缩放因子`, R`标量`, 'square root of d k', R`抵消点积方差随 $d_k$ 增长（脚注 4）`],
+            v: [R`value 矩阵`, R`$\mathbb{R}^{m\times d_v}$`, 'V', R`被加权平均的内容`],
+          }, {
+            say: 'Attention of Q, K, V equals softmax of Q K transpose over the square root of d k, times V.',
+            gist: R`形状链：$(n\times d_k)(d_k\times m)\to n\times m \xrightarrow{\text{softmax 每行}} n\times m$，再乘 $V$ 得 $n\times d_v$。`,
+            cite: R`Eq. (1)，§3.2.1。`,
+          }),
+          NOTE('paper', R`脚注 4 的论证：若 $q,k$ 的分量独立、均值 0、方差 1，则 $q\cdot k=\sum_{i=1}^{d_k}q_ik_i$ 均值 0、**方差 $d_k$**。除以 $\sqrt{d_k}$ 把标准差拉回 1，避免 softmax 饱和到梯度极小的区域。`),
+          D(R`\begin{aligned}⟦mh:\mathrm{MultiHead}(Q,K,V)⟧ &= ⟦cat:\mathrm{Concat}(\mathrm{head}_1,\dots,\mathrm{head}_{⟦h:h⟧})⟧⟦wo:W^O⟧\\ \text{where}\ ⟦hd:\mathrm{head}_i⟧ &= \mathrm{Attention}(Q⟦wq:W_i^Q⟧,\ K⟦wk:W_i^K⟧,\ V⟦wv:W_i^V⟧)\end{aligned}`, {
+            mh: [R`多头注意力输出`, R`$\mathbb{R}^{n\times d_{\text{model}}}$`, 'multi-head of Q, K, V', R`与输入同宽，便于残差相加`],
+            cat: [R`沿特征维拼接各头`, R`$\mathbb{R}^{n\times hd_v}$`, 'concat of head one through head h', R`$h$ 个 $n\times d_v$ 横向拼起来`],
+            h: [R`头数`, R`论文取 $h=8$`, 'h', R`$d_k=d_v=d_{\text{model}}/h=64$`],
+            wo: [R`输出投影`, R`$\mathbb{R}^{hd_v\times d_{\text{model}}}$`, 'W O', R`把拼接结果混合回 $d_{\text{model}}$ 维`],
+            hd: [R`第 $i$ 个头`, R`$\mathbb{R}^{n\times d_v}$`, 'head i', R`在各自的低维子空间里做一次 Eq. (1)`],
+            wq: [R`第 $i$ 头的 query 投影`, R`$\mathbb{R}^{d_{\text{model}}\times d_k}$`, 'W i Q', R`$Q W_i^Q\in\mathbb{R}^{n\times d_k}$`],
+            wk: [R`第 $i$ 头的 key 投影`, R`$\mathbb{R}^{d_{\text{model}}\times d_k}$`, 'W i K', R`上标 $K$ 是**名字**不是幂`],
+            wv: [R`第 $i$ 头的 value 投影`, R`$\mathbb{R}^{d_{\text{model}}\times d_v}$`, 'W i V', '—'],
+          }, {
+            say: 'MultiHead of Q, K, V equals the concatenation of head one through head h, times W O, where head i is attention of Q W i Q, K W i K, V W i V.',
+            gist: R`$h$ 个头各自在 $d_k=d_{\text{model}}/h$ 维里做注意力，总计算量与单个全维度头相近（§3.2.2）。`,
+            cite: R`§3.2.2，公式无编号。投影矩阵的形状原文："$W_i^Q\in\mathbb{R}^{d_{\text{model}}\times d_k}$ … $W^O\in\mathbb{R}^{hd_v\times d_{\text{model}}}$"。`,
+          }),
+          D(R`⟦ffn:\mathrm{FFN}(⟦x:x⟧)⟧ = ⟦relu:\max(0,\ x⟦w1:W_1⟧ + ⟦b1:b_1⟧)⟧⟦w2:W_2⟧ + ⟦b2:b_2⟧ \qquad (2)`, {
+            ffn: [R`逐位置前馈网络`, R`$\mathbb{R}^{d_{\text{model}}}\to\mathbb{R}^{d_{\text{model}}}$`, 'F F N of x', R`对每个位置**独立、相同地**作用（参数跨位置共享，跨层不共享）`],
+            x: [R`某一位置的表示`, R`行向量 $1\times d_{\text{model}}$，$d_{\text{model}}=512$`, 'x', R`行约定，所以写 $xW_1$`],
+            relu: [R`ReLU`, R`$1\times d_{ff}$，逐元素`, 'max of zero and x W one plus b one', R`$\max(0,\cdot)$ 作用在向量上默认逐元素`],
+            w1: [R`升维权重`, R`$\mathbb{R}^{d_{\text{model}}\times d_{ff}}$，$d_{ff}=2048$`, 'W one', R`宽度扩 4 倍`],
+            b1: [R`偏置`, R`$\mathbb{R}^{d_{ff}}$`, 'b one', '—'],
+            w2: [R`降维权重`, R`$\mathbb{R}^{d_{ff}\times d_{\text{model}}}$`, 'W two', R`回到 $d_{\text{model}}$`],
+            b2: [R`偏置`, R`$\mathbb{R}^{d_{\text{model}}}$`, 'b two', '—'],
+          }, { say: 'F F N of x equals max of zero and x W one plus b one, times W two, plus b two.', cite: R`Eq. (2)，§3.3。` }),
+          D(R`\begin{aligned}⟦pe:PE_{(⟦pos:pos⟧,⟦ev:2i⟧)}⟧ &= ⟦sin:\sin⟧\big(pos/⟦wl:10000^{2i/d_{\text{model}}}⟧\big)\\ PE_{(pos,⟦od:2i+1⟧)} &= ⟦cos:\cos⟧\big(pos/10000^{2i/d_{\text{model}}}\big)\end{aligned}`, {
+            pe: [R`位置编码矩阵的一个元素`, R`标量；整体 $PE\in\mathbb{R}^{L\times d_{\text{model}}}$`, 'P E of pos, two i', R`第 $pos$ 行、第 $2i$ 列`],
+            pos: [R`位置（第几个 token）`, R`整数 $0,1,2,\dots$`, 'pos', R`斜体 $pos$ 是一个变量名，不是 $p\cdot o\cdot s$`],
+            ev: [R`偶数维下标`, R`$i=0,\dots,d_{\text{model}}/2-1$`, 'two i', R`$i$ 是**维度对**的编号，不是位置`],
+            od: [R`奇数维下标`, R`与 $2i$ 成对`, 'two i plus one', R`同一频率的 cos 分量`],
+            sin: [R`偶数维用正弦`, '—', 'sine', R`与 cos 成对，使 $PE_{pos+k}$ 是 $PE_{pos}$ 的线性函数（一个旋转）`],
+            cos: [R`奇数维用余弦`, '—', 'cosine', '—'],
+            wl: [R`频率分母`, R`$1\le\cdot<10000$`, 'ten thousand to the two i over d model', R`波长 $=2\pi\cdot10000^{2i/d_{\text{model}}}$，从 $2\pi$ 几何增长到接近 $10000\cdot2\pi$`],
+          }, {
+            say: 'P E of pos comma two i equals sine of pos over ten thousand to the two i over d model; P E of pos comma two i plus one equals cosine of the same.',
+            gist: R`每一对维度是一个不同频率的时钟。低 $i$ 转得快（波长 $2\pi$），高 $i$ 转得慢。PE 与 embedding **相加**后输入。`,
+            cite: R`§3.5，公式无编号。`,
+          }),
+          NOTE('paper', R`三处常被忽略的细节：
+- 子层组合是 $\mathrm{LayerNorm}(x+\mathrm{Sublayer}(x))$（§3.1）——**Post-LN**。现代 LLM 多用 Pre-LN：$x+\mathrm{Sublayer}(\mathrm{LayerNorm}(x))$。
+- 嵌入层权重乘以 $\sqrt{d_{\text{model}}}$，且与输出前的线性层共享权重（§3.4）。
+- 学习率日程 Eq. (3) 先线性升温再按 $\text{step}^{-0.5}$ 衰减（见下）。`),
+          EQ(R`lrate = d_{\text{model}}^{-0.5}\cdot\min(step\_num^{-0.5},\ step\_num\cdot warmup\_steps^{-1.5}) \qquad (3)`, 'l-rate equals d model to the minus one half, times the minimum of step num to the minus one half and step num times warmup steps to the minus three halves.', R`§5.3；论文取 $warmup\_steps=4000$。`),
+          MC({ k: '形状', q: R`自注意力中 $n=m$。去掉 Eq. (1) 的缩放与 softmax，按论文的顺序先算 $QK^T$ 再乘 $V$，计算量量级是多少（$d_k=d_v=d$）？`, o: [R`$O(n^2 d)$`, R`$O(n d^2)$`, R`$O(n^3)$`, R`$O(d^3)$`], a: 0, e: R`$QK^T$：$n\times n$ 个元素、每个 $d$ 次乘加 ⇒ $O(n^2d)$；再乘 $V$ 也是 $O(n^2d)$。这正是论文 Table 1 中 self-attention 每层 $O(n^2\cdot d)$ 的来源。（没有 softmax 时可先算 $K^TV$ 得 $O(nd^2)$，这是线性注意力的思路；有 softmax 时不能这样重新结合。）` }),
+          MC({ k: '读式', q: R`Eq. (1) 中 softmax 沿哪个方向归一化？`, o: [R`沿 key 方向：每个 query 的 $m$ 个权重和为 1`, R`沿 query 方向：每个 key 被所有 query 分走的权重和为 1`, R`对整个 $n\times m$ 矩阵归一化`, R`沿特征维 $d_k$`], a: 0, e: R`$QK^T$ 的第 $i$ 行是第 $i$ 个 query 对所有 key 的分数；softmax 按行做，于是输出的第 $i$ 行是 $V$ 各行的凸组合。` }),
+          NUM({ k: '计算', q: R`按论文设定 $d_{\text{model}}=512$、$h=8$、$d_k=d_v=64$，一个多头注意力子层中 $W_i^Q,W_i^K,W_i^V$（所有头）与 $W^O$ 共有多少个权重（不计偏置）？`, a: 1048576, tol: 0.5, e: R`每头 $3\times512\times64$，8 头共 $3\times512\times512$；$W^O$ 为 $(8\cdot64)\times512=512^2$。合计 $4\cdot512^2=1{,}048{,}576$。即“多头不增加参数”：拆头只是把 $d_{\text{model}}\times d_{\text{model}}$ 的投影按列切块。` }),
+          NUM({ k: '计算', q: R`Eq. (3) 中 $d_{\text{model}}=512$、$warmup\_steps=4000$。学习率的峰值是多少？`, a: 0.000699, tol: 0.00001, e: R`两项在 $step\_num=warmup\_steps$ 时相等，此时取峰值 $512^{-0.5}\cdot4000^{-0.5}\approx0.0442\times0.01581\approx6.99\times10^{-4}$。之前 $\min$ 取第二项（线性升），之后取第一项（$\propto step^{-0.5}$ 降）。` }),
+          MC({ k: '读式', q: R`正弦位置编码中，哪一对维度随 $pos$ 变化**最快**？`, o: [R`$i=0$（第 0、1 维）`, R`$i=d_{\text{model}}/2-1$（最后两维）`, R`所有维度一样快`, R`取决于 $pos$`], a: 0, e: R`角频率是 $1/10000^{2i/d_{\text{model}}}$：$i=0$ 时为 1（波长 $2\pi$），$i$ 越大频率越低、波长越长。` }),
+        ],
+      },
+      /* ------------------------------------------------------------------ 9.2 */
+      {
+        id: '9.2', title: 'Adam 与 AdamW 的算法框', en: 'Kingma & Ba 2015; Loshchilov & Hutter 2019', min: 25, t: ['9b'],
+        blocks: [
+          CITE({ title: 'Adam: A Method for Stochastic Optimization', authors: 'Kingma, Ba', year: 2015, venue: 'ICLR 2015', where: 'Algorithm 1；§2；§3 Eqs. (1)–(4)', url: 'https://arxiv.org/abs/1412.6980' }),
+          T`算法框是优化论文的“公式”。逐行读，每行都是一个**逐元素**的向量运算（原文：“All operations on vectors are element-wise”）。`,
+          EQ(R`\begin{aligned}&m_0\leftarrow 0,\quad v_0\leftarrow 0,\quad t\leftarrow 0\\ &\textbf{while}\ \theta_t\ \text{not converged}\ \textbf{do}\\ &\quad t\leftarrow t+1\\ &\quad g_t\leftarrow\nabla_\theta f_t(\theta_{t-1})\\ &\quad m_t\leftarrow\beta_1\cdot m_{t-1}+(1-\beta_1)\cdot g_t\\ &\quad v_t\leftarrow\beta_2\cdot v_{t-1}+(1-\beta_2)\cdot g_t^2\\ &\quad \widehat{m}_t\leftarrow m_t/(1-\beta_1^t)\\ &\quad \widehat{v}_t\leftarrow v_t/(1-\beta_2^t)\\ &\quad \theta_t\leftarrow\theta_{t-1}-\alpha\cdot\widehat{m}_t/(\sqrt{\widehat{v}_t}+\epsilon)\\ &\textbf{end while}\end{aligned}`, null, R`Algorithm 1。默认 $\alpha=0.001,\ \beta_1=0.9,\ \beta_2=0.999,\ \epsilon=10^{-8}$。`),
+          D(R`⟦th:\theta_t⟧ \leftarrow ⟦th0:\theta_{t-1}⟧ - ⟦al:\alpha⟧\cdot ⟦mh:\widehat{m}_t⟧ ⟦div:/⟧ (⟦sv:\sqrt{⟦vh:\widehat{v}_t⟧}⟧ + ⟦eps:\epsilon⟧)`, {
+            th: [R`更新后的参数`, R`$\mathbb{R}^p$`, 'theta t', R`下标 $t$ 是步数`],
+            th0: [R`上一步参数`, R`$\mathbb{R}^p$`, 'theta t minus one', '—'],
+            al: [R`步长（stepsize）`, R`标量`, 'alpha', R`也是每步更新幅度的近似上界（§2.1）`],
+            mh: [R`偏差校正后的一阶矩`, R`$\mathbb{R}^p$`, 'm hat t', R`梯度的指数滑动平均：方向`],
+            div: [R`逐元素除法`, R`$\mathbb{R}^p$`, 'divided by', R`每个坐标有自己的有效学习率 $\alpha/(\sqrt{\widehat v_{t,j}}+\epsilon)$`],
+            sv: [R`逐元素平方根`, R`$\mathbb{R}^p$`, 'square root of v hat t', R`梯度的“均方根”尺度`],
+            vh: [R`偏差校正后的二阶原始矩`, R`$\mathbb{R}^p$`, 'v hat t', R`$g_t^2$（逐元素平方）的滑动平均`],
+            eps: [R`数值稳定项`, R`标量 $10^{-8}$`, 'epsilon', R`加在**根号外**`],
+          }, {
+            say: 'theta t gets theta t minus one, minus alpha times m hat t, divided by the square root of v hat t plus epsilon.',
+            gist: R`更新 = 步长 × 方向 / 尺度。忽略 $\epsilon$ 时更新对梯度整体缩放不变：$g\to cg$（$c>0$）不改变步长。`,
+            cite: R`Algorithm 1 最后一行。`,
+          }),
+          NOTE('trap', R`$\beta_1^t$ 是 **$\beta_1$ 的 $t$ 次幂**（原文特意注明 “With $\beta_1^t$ and $\beta_2^t$ we denote $\beta_1$ and $\beta_2$ to the power $t$”），而 $m_t$ 的下标 $t$ 是步数。同一个 $t$ 一处是指数、一处是下标。`),
+          NOTE('paper', R`**$\epsilon$ 的位置**：Algorithm 1 是 $\sqrt{\widehat v_t}+\epsilon$。§2 给出“更高效但不那么清楚”的等价顺序：$\alpha_t=\alpha\cdot\sqrt{1-\beta_2^t}/(1-\beta_1^t)$，$\theta_t\leftarrow\theta_{t-1}-\alpha_t\cdot m_t/(\sqrt{v_t}+\hat\epsilon)$。这里的 $\hat\epsilon$ 加在**未校正**的 $\sqrt{v_t}$ 上，与 $\epsilon$ 不是同一个数（TensorFlow 文档里的 “epsilon hat” 指的就是它）。`),
+          DER({
+            title: R`为什么除以 $1-\beta_2^t$`,
+            goal: R`设各步梯度同分布，求 $\mathbb{E}[v_t]$ 与真二阶矩 $\mathbb{E}[g_t^2]$ 的关系（§3）。`,
+            steps: [
+              [R`v_t=(1-\beta_2)\sum_{i=1}^{t}\beta_2^{\,t-i}\cdot g_i^2`, R`从 $v_0=0$ 展开递推（原文 Eq. 1）。最近的梯度权重最大。`],
+              [R`\mathbb{E}[v_t]=\mathbb{E}[g_t^2]\cdot(1-\beta_2)\sum_{i=1}^{t}\beta_2^{\,t-i}+\zeta`, R`期望线性；若二阶矩随时间变化，误差记作 $\zeta$（平稳时 $\zeta=0$）。Eq. 3。`],
+              [R`(1-\beta_2)\sum_{i=1}^{t}\beta_2^{\,t-i}=(1-\beta_2)\frac{1-\beta_2^{t}}{1-\beta_2}=1-\beta_2^{t}`, R`等比数列求和。`],
+              [R`\mathbb{E}[v_t]=\mathbb{E}[g_t^2]\cdot(1-\beta_2^{t})+\zeta`, R`Eq. 4。初始化为 0 让 $v_t$ 系统性偏小，$t$ 小且 $\beta_2$ 接近 1 时尤甚。`],
+            ],
+            end: R`所以 $\widehat v_t=v_t/(1-\beta_2^t)$ 是无偏的（$\zeta=0$ 时）。$t=1$ 时 $1-\beta_2=0.001$，不校正的话 $v_1$ 小 1000 倍，第一步会大得离谱。`,
+          }),
+          CITE({ title: 'Decoupled Weight Decay Regularization', authors: 'Loshchilov, Hutter', year: 2019, venue: 'ICLR 2019', where: 'Algorithm 2（第 6、12 行）；Proposition 2', url: 'https://arxiv.org/abs/1711.05101' }),
+          T`原文 Algorithm 2 把两种算法印在同一个框里，用颜色区分：第 6 行的 $+\lambda\theta_{t-1}$（紫）只属于 “Adam + $L_2$”，第 12 行的 $+\lambda\theta_{t-1}$（绿）只属于 AdamW。`,
+          EQ(R`\begin{aligned}&6:\quad g_t\leftarrow\nabla f_t(\theta_{t-1})+\lambda\theta_{t-1}\\ &11:\quad \eta_t\leftarrow\text{SetScheduleMultiplier}(t)\\ &12:\quad \theta_t\leftarrow\theta_{t-1}-\eta_t\Big(\alpha\,\hat m_t/(\sqrt{\hat v_t}+\epsilon)+\lambda\theta_{t-1}\Big)\end{aligned}`, null, R`第 6 行的 $+\lambda\theta_{t-1}$ 只在 Adam + $L_2$ 中出现；第 12 行括号内的 $+\lambda\theta_{t-1}$ 只在 AdamW 中出现。第 7–10 行与 Adam 相同。`),
+          D(R`⟦th:\theta_t⟧\leftarrow\theta_{t-1}-⟦eta:\eta_t⟧\Big(⟦step:\alpha\,\hat m_t/(\sqrt{\hat v_t}+\epsilon)⟧ ⟦wd:+\lambda\theta_{t-1}⟧\Big)`, {
+            th: [R`更新后的参数`, R`$\mathbb{R}^n$`, 'theta t', '—'],
+            eta: [R`日程乘子（schedule multiplier）`, R`标量`, 'eta t', R`同时缩放 Adam 步与衰减项；可固定、衰减或做 warm restarts`],
+            step: [R`标准 Adam 步`, R`$\mathbb{R}^n$`, 'alpha m hat t over root v hat t plus epsilon', R`与 Algorithm 1 相同`],
+            wd: [R`解耦的权重衰减`, R`$\mathbb{R}^n$`, 'plus lambda theta t minus one', R`**不经过** $\hat m_t,\hat v_t$，不被 $\sqrt{\hat v_t}$ 除；每步把参数按 $\eta_t\lambda$ 比例缩小`],
+          }, {
+            say: 'theta t gets theta t minus one, minus eta t times the quantity alpha m hat t over root v hat t plus epsilon, plus lambda theta t minus one.',
+            gist: R`若把 $\lambda\theta$ 加进梯度（第 6 行），它会被除以 $\sqrt{\hat v_t}$：梯度大的权重衰减得少。AdamW 让每个权重以同一比例衰减。`,
+            cite: R`Algorithm 2 第 12 行（AdamW 分支）。`,
+          }),
+          NOTE('eng', R`原文中衰减项乘 $\eta_t$ 但**不乘** $\alpha$。PyTorch {{torch.optim.AdamW}} 的实现是 {{param.mul_(1 - lr * weight_decay)}}，即衰减系数是 $\text{lr}\cdot\lambda$。两边的 $\lambda$ 数值因此不能直接照搬。`),
+          NUM({ k: '计算', q: R`标量参数，$\beta_1=0.9$，$m_0=0$，第一步梯度 $g_1=2$。$\widehat m_1$ 是多少？`, a: 2, tol: 0.001, e: R`$m_1=0.9\cdot0+0.1\cdot2=0.2$；$\widehat m_1=0.2/(1-0.9^1)=2$。偏差校正在第一步恰好把 $m_1$ 还原成 $g_1$。` }),
+          NUM({ k: '计算', q: R`取 $\epsilon=0$、默认 $\alpha=0.001$。无论 $g_1\neq0$ 多大，Adam 第一步更新的绝对值 $|\theta_1-\theta_0|$ 是多少（逐坐标）？`, a: 0.001, tol: 0.00001, e: R`$\widehat m_1=g_1$，$\widehat v_1=g_1^2$，所以 $|\Delta\theta|=\alpha|g_1|/|g_1|=\alpha$。这是“$\alpha$ 近似是步长上界”的直观来源。` }),
+          MC({ k: '读式', q: R`在 Algorithm 2 的 **Adam + $L_2$** 分支里，$\lambda\theta_{t-1}$ 最终如何影响参数？`, o: [R`进入 $g_t$，因而进入 $m_t,v_t$，并被 $\sqrt{\hat v_t}$ 逐元素缩放`, R`直接从参数中减去，不经过矩估计`, R`只影响 $v_t$`, R`完全不影响更新`], a: 0, e: R`第 6 行把它加进梯度。之后它与真实梯度一起被平均、被 $\sqrt{\hat v_t}$ 除——这就是 Proposition 2 所说 $L_2$ 正则与权重衰减对自适应方法**不等价**的原因。` }),
+          MS({ k: '读式', q: R`Algorithm 1 中，哪些运算是**逐元素**的？`, o: [R`$g_t^2$`, R`$\sqrt{\widehat v_t}$`, R`$\widehat m_t/(\sqrt{\widehat v_t}+\epsilon)$ 中的除法`, R`$\beta_2^t$`], a: [0, 1, 2], e: R`前三者都是对向量逐元素的运算。$\beta_2^t$ 是标量的幂，不涉及向量。` }),
+        ],
+      },
+      /* ------------------------------------------------------------------ 9.3 */
+      {
+        id: '9.3', title: 'LoRA：低秩适配', en: 'Hu et al., ICLR 2022', min: 20, t: ['9c'],
+        blocks: [
+          CITE({ title: 'LoRA: Low-Rank Adaptation of Large Language Models', authors: 'Hu, Shen, Wallis, Allen-Zhu, Li, Wang, Wang, Chen', year: 2022, venue: 'ICLR 2022', where: '§2 Eqs. (1)(2)；§4.1 Eq. (3)；§7.1', url: 'https://arxiv.org/abs/2106.09685' }),
+          T`§2 先把全量微调写成条件语言模型目标 Eq. (1)：$\max_{\Phi}\sum_{(x,y)\in\mathcal{Z}}\sum_{t=1}^{|y|}\log(P_\Phi(y_t\mid x,y_{<t}))$，然后改写成只优化一个小参数集 $\Theta$：`,
+          D(R`⟦max:\max_{\Theta}⟧ ⟦s1:\sum_{(x,y)\in\mathcal{Z}}⟧ ⟦s2:\sum_{t=1}^{|y|}⟧ \log\left(⟦p:p_{⟦phi:\Phi_0+\Delta\Phi(\Theta)⟧}(⟦yt:y_t⟧\mid x,⟦ylt:y_{<t}⟧)⟧\right) \qquad (2)`, {
+            max: [R`只对 $\Theta$ 优化`, R`$|\Theta|\ll|\Phi_0|$`, 'maximize over Theta', R`$\Phi_0$ 冻结`],
+            s1: [R`对训练集求和`, R`$\mathcal{Z}$：(提示, 目标) 对的集合`, 'sum over x y in script Z', R`$(x,y)$ 是哑变量`],
+            s2: [R`对目标序列每个 token 求和`, R`$|y|$ 是长度`, 'sum over t from one to the length of y', R`自回归分解后逐 token 的对数似然`],
+            p: [R`模型给第 $t$ 个目标 token 的概率`, R`$[0,1]$`, 'p sub Phi zero plus delta Phi of Theta, of y t given x and y less than t', R`teacher forcing：条件里是真实前缀`],
+            phi: [R`实际使用的权重`, R`与 $\Phi_0$ 同形`, 'Phi zero plus delta Phi of Theta', R`增量 $\Delta\Phi$ 由小参数 $\Theta$ 生成（编码）`],
+            yt: [R`第 $t$ 个目标 token`, R`离散`, 'y t', '—'],
+            ylt: [R`目标前缀`, R`$y_1,\dots,y_{t-1}$`, 'y less than t', '—'],
+          }, { say: 'Maximize over Theta the sum over x y in Z, and over t from one to the length of y, of log p with parameters Phi zero plus delta Phi of Theta, of y t given x and y less than t.', cite: R`Eq. (2)，§2。` }),
+          D(R`⟦h:h⟧ = ⟦w0:W_0⟧⟦x:x⟧ + ⟦dw:\Delta W⟧ x = W_0x + ⟦b:B⟧⟦a:A⟧x \qquad (3)`, {
+            h: [R`层输出`, R`$\mathbb{R}^{d}$`, 'h', R`列向量约定：$W_0\in\mathbb{R}^{d\times k}$ 作用于 $x\in\mathbb{R}^k$`],
+            w0: [R`预训练权重`, R`$\mathbb{R}^{d\times k}$`, 'W zero', R`冻结，不接收梯度`],
+            x: [R`层输入`, R`$\mathbb{R}^{k}$`, 'x', '—'],
+            dw: [R`权重增量`, R`$\mathbb{R}^{d\times k}$，秩 $\le r$`, 'delta W', R`被约束为低秩：$\Delta W=BA$`],
+            b: [R`上投影`, R`$\mathbb{R}^{d\times r}$`, 'B', R`**零初始化** ⇒ 训练开始时 $\Delta W=0$`],
+            a: [R`下投影`, R`$\mathbb{R}^{r\times k}$，$r\ll\min(d,k)$`, 'A', R`随机高斯初始化`],
+          }, {
+            say: 'h equals W zero x plus delta W x, which equals W zero x plus B A x.',
+            gist: R`可训练参数从 $dk$ 降到 $r(d+k)$。先算 $Ax\in\mathbb{R}^r$ 再乘 $B$，永远不显式形成 $d\times k$ 的 $\Delta W$。`,
+            cite: R`Eq. (3)，§4.1。`,
+          }),
+          NOTE('paper', R`**缩放因子不在 Eq. (3) 里**。正文紧接着说：“We then scale $\Delta Wx$ by $\frac{\alpha}{r}$, where $\alpha$ is a constant in $r$”，并且“simply set $\alpha$ to the first $r$ we try and do not tune it”。所以实现里是 $h=W_0x+\frac{\alpha}{r}BAx$。这样换 $r$ 时不必重调学习率。`),
+          NOTE('eng', R`部署时可把 $W=W_0+BA$ 合并，推理**零额外延迟**；也可以不合并、按请求切换不同任务的 $(A,B)$。§4.2 的实验只适配注意力权重（$W_q,W_k,W_v,W_o$），冻结 MLP。`),
+          NUM({ k: '计算', q: R`GPT-3：$d_{\text{model}}=12288$，96 层。只对每层的**一种**注意力权重（$12288\times12288$）加秩 $r=8$ 的 LoRA。可训练参数共多少**百万**（M）？`, a: 18.874368, tol: 0.1, ph: '单位：百万，如 18.9', e: R`每个矩阵 $r(d+k)=8\times24576=196{,}608$，乘 96 层得 $18{,}874{,}368\approx18.9\text{M}$。这就是 §7.1 “18M 参数预算（对应一种权重 $r=8$，或两种权重 $r=4$）”的来源。` }),
+          MC({ k: '读式', q: R`训练开始时为什么 LoRA 模型与预训练模型完全一致？`, o: [R`$B$ 零初始化，所以 $BA=0$`, R`$A$ 零初始化`, R`$\alpha/r=0$`, R`$W_0$ 在第一步才加载`], a: 0, e: R`原文：“random Gaussian initialization for $A$ and zero for $B$, so $\Delta W=BA$ is zero at the beginning of training.” 若 $A,B$ 都为 0，梯度也全为 0，训练无法开始。` }),
+          NUM({ k: '计算', q: R`保持 $\alpha$ 不变，把 $r$ 从 8 改成 16。$BAx$ 前的缩放系数变为原来的多少倍？`, a: 0.5, tol: 0.001, e: R`系数是 $\alpha/r$：$r$ 翻倍、系数减半。原文给的理由：固定 $\alpha$、按 $1/r$ 缩放后，改变 $r$ 时基本不必重调学习率等超参数。` }),
+          MC({ k: '形状', q: R`$\Delta W=BA$，$B\in\mathbb{R}^{d\times r}$，$A\in\mathbb{R}^{r\times k}$。关于 $\mathrm{rank}(\Delta W)$ 正确的是：`, o: [R`$\le r$`, R`恰好等于 $\min(d,k)$`, R`$\ge r$`, R`等于 $d\cdot k/r$`], a: 0, e: R`乘积的秩不超过任一因子的秩，而 $B$ 只有 $r$ 列。这就是“低秩更新”的精确含义。` }),
+        ],
+      },
+      /* ------------------------------------------------------------------ 9.4 */
+      {
+        id: '9.4', title: 'RoFormer：旋转位置编码', en: 'Su et al., 2021', min: 25, t: ['9c'],
+        blocks: [
+          CITE({ title: 'RoFormer: Enhanced Transformer with Rotary Position Embedding', authors: 'Su, Lu, Pan, Murtadha, Wen, Liu', year: 2021, venue: 'arXiv 2021；Neurocomputing 2024', where: '§3.1 Eq. (11)；§3.2 Eqs. (12)–(16)', url: 'https://arxiv.org/abs/2104.09864' }),
+          T`目标先写成一个**要求**：编码后的 $q,k$ 内积只能通过相对位置 $m-n$ 依赖位置。`,
+          D(R`⟦ip:\langle ⟦fq:f_q(\boldsymbol{x}_m,m)⟧,\ ⟦fk:f_k(\boldsymbol{x}_n,n)⟧\rangle⟧ = ⟦g:g(\boldsymbol{x}_m,\boldsymbol{x}_n,⟦rel:m-n⟧)⟧ \qquad (11)`, {
+            ip: [R`内积（即注意力分数的分子部分）`, R`标量`, 'inner product of f q of x m, m and f k of x n, n', R`$\langle a,b\rangle=a^\top b$`],
+            fq: [R`位置 $m$ 处 token 的 query`, R`$\mathbb{R}^d$`, 'f q of x m comma m', R`把内容 $\boldsymbol x_m$ 与位置 $m$ 一起编码`],
+            fk: [R`位置 $n$ 处 token 的 key`, R`$\mathbb{R}^d$`, 'f k of x n comma n', '—'],
+            g: [R`某个函数`, R`标量`, 'g of x m, x n, m minus n', R`方程是对 $f_q,f_k$ 的**约束**，要求解出满足它的 $f$`],
+            rel: [R`相对位置`, R`整数`, 'm minus n', R`绝对位置 $m,n$ 不能单独出现`],
+          }, { say: 'The inner product of f q of x m, m and f k of x n, n equals g of x m, x n, m minus n.', cite: R`Eq. (11)，§3.1。` }),
+          D(R`\begin{aligned}f_q(\boldsymbol{x}_m,m) &= ⟦wq:(\boldsymbol{W}_q\boldsymbol{x}_m)⟧⟦rot:e^{im\theta}⟧\\ f_k(\boldsymbol{x}_n,n) &= (\boldsymbol{W}_k\boldsymbol{x}_n)e^{in\theta}\\ g(\boldsymbol{x}_m,\boldsymbol{x}_n,m-n) &= ⟦re:\mathrm{Re}⟧\big[(\boldsymbol{W}_q\boldsymbol{x}_m)⟦conj:(\boldsymbol{W}_k\boldsymbol{x}_n)^{*}⟧⟦rel:e^{i(m-n)\theta}⟧\big]\end{aligned}`, {
+            wq: [R`投影后的 query，**看成一个复数**`, R`$\mathbb{R}^2\cong\mathbb{C}$（2 维情形）`, 'W q x m', R`2 维向量 $(a,b)$ 对应复数 $a+ib$`],
+            rot: [R`旋转 $m\theta$ 弧度`, R`单位复数`, 'e to the i m theta', R`乘 $e^{i\phi}$ = 平面旋转 $\phi$，模长不变`],
+            re: [R`取实部`, R`$\mathbb{C}\to\mathbb{R}$`, 'real part', R`$\mathrm{Re}[z_1\bar z_2]$ 恰好等于两向量的点积`],
+            conj: [R`复共轭`, R`$\mathbb{C}$`, 'W k x n, conjugate', R`这里星号是**共轭**，不是“最优”`],
+            rel: [R`只剩相对角度`, R`单位复数`, 'e to the i m minus n theta', R`$e^{im\theta}\overline{e^{in\theta}}=e^{i(m-n)\theta}$：绝对位置相消`],
+          }, {
+            say: 'f q of x m, m equals W q x m times e to the i m theta; f k similarly with n; g equals the real part of W q x m times the conjugate of W k x n times e to the i m minus n theta.',
+            gist: R`在 2 维里把 query 转 $m\theta$、key 转 $n\theta$，二者点积只取决于夹角差 $(m-n)\theta$。`,
+            cite: R`Eq. (12)，§3.2.1。$\theta\in\mathbb{R}$ 是预设的非零常数。`,
+          }),
+          T`推广到 $d$ 维（$d$ 为偶数）：把向量切成 $d/2$ 个二维对，每对用自己的频率 $\theta_i$ 旋转（Eqs. 14–15）：`,
+          EQ(R`f_{\{q,k\}}(\boldsymbol{x}_m,m)=\boldsymbol{R}^d_{\Theta,m}\boldsymbol{W}_{\{q,k\}}\boldsymbol{x}_m \qquad (14)`, 'f sub q or k of x m, m equals R d Theta m times W q or k times x m.'),
+          EQ(R`\boldsymbol{R}^d_{\Theta,m}=\begin{pmatrix}\cos m\theta_1&-\sin m\theta_1&\cdots&0&0\\ \sin m\theta_1&\cos m\theta_1&\cdots&0&0\\ \vdots&\vdots&\ddots&\vdots&\vdots\\ 0&0&\cdots&\cos m\theta_{d/2}&-\sin m\theta_{d/2}\\ 0&0&\cdots&\sin m\theta_{d/2}&\cos m\theta_{d/2}\end{pmatrix} \qquad (15)`, 'R d Theta m is block diagonal, with two by two rotation blocks by angles m theta one through m theta d over two.', R`$\Theta=\{\theta_i=10000^{-2(i-1)/d},\ i\in[1,2,\dots,d/2]\}$。原文 Eq. (15) 是完整写出的 $d\times d$ 块对角矩阵，这里省略了中间块。`),
+          D(R`⟦qk:\boldsymbol{q}_m^\top\boldsymbol{k}_n⟧ = (⟦rm:\boldsymbol{R}^d_{\Theta,m}⟧\boldsymbol{W}_q\boldsymbol{x}_m)^\top(\boldsymbol{R}^d_{\Theta,n}\boldsymbol{W}_k\boldsymbol{x}_n) = \boldsymbol{x}_m^\top⟦wqt:\boldsymbol{W}_q^\top⟧⟦rnm:\boldsymbol{R}^d_{\Theta,n-m}⟧\boldsymbol{W}_k\boldsymbol{x}_n`, {
+            qk: [R`注意力分数（未缩放）`, R`标量`, 'q m transpose k n', '—'],
+            rm: [R`位置 $m$ 的旋转矩阵`, R`$d\times d$ 正交矩阵`, 'R d Theta m', R`$d/2$ 个 $2\times2$ 旋转块`],
+            wqt: [R`转置后的 query 投影`, R`$\mathbb{R}^{d\times d}$（此处 $\boldsymbol W_q\in\mathbb{R}^{d\times d}$）`, 'W q transpose', R`由 $(\boldsymbol{R}\boldsymbol{W}\boldsymbol{x})^\top=\boldsymbol{x}^\top\boldsymbol{W}^\top\boldsymbol{R}^\top$ 得到`],
+            rnm: [R`相对旋转`, R`$d\times d$`, 'R d Theta n minus m', R`$=(\boldsymbol R^d_{\Theta,m})^\top\boldsymbol R^d_{\Theta,n}$：旋转的转置是反向旋转，$-m\theta_i+n\theta_i$`],
+          }, {
+            say: 'q m transpose k n equals R m W q x m transpose times R n W k x n, which equals x m transpose W q transpose R d Theta n minus m W k x n.',
+            gist: R`绝对位置只通过 $n-m$ 进入分数。且 $\boldsymbol R$ 正交，不改变向量模长（“ensures stability”）。`,
+            cite: R`Eq. (16)，§3.2.2（此处为修正后的写法，见下方陷阱）。`,
+          }),
+          NOTE('trap', R`原文 Eq. (16) 最右边印作 $\boldsymbol{x}^\top\boldsymbol{W}_q R^d_{\Theta,n-m}\boldsymbol{W}_k\boldsymbol{x}_n$：漏了 $\boldsymbol x$ 的下标 $m$ 和 $\boldsymbol W_q$ 的转置。另外 Eq. (11) 写 $g(\cdot,\cdot,m-n)$，§3.4 的 Eq. (21) 写 $g(\cdot,\cdot,n-m)$——符号约定前后不一，但“只依赖相对位置”这一结论不受影响。论文里的小笔误很常见：**用形状和定义自己核对**，不要被印刷版带偏。`),
+          NOTE('eng', R`实现时不构造稀疏的 $\boldsymbol R$，而是用 Eq. (34) 的逐元素形式：$\boldsymbol R\boldsymbol x=\boldsymbol x\otimes\cos(m\boldsymbol\theta)+\mathrm{rot}(\boldsymbol x)\otimes\sin(m\boldsymbol\theta)$，其中 $\mathrm{rot}$ 把每对 $(x_1,x_2)$ 变成 $(-x_2,x_1)$，Eq. (34) 中的 $\otimes$ 实际是逐元素乘。RoPE 只作用于 $q,k$，**不作用于** $v$。`),
+          MC({ k: '读式', q: R`为什么 RoPE 不改变 query 向量的模长 $\|\boldsymbol q_m\|$（相对 $\|\boldsymbol W_q\boldsymbol x_m\|$）？`, o: [R`$\boldsymbol R^d_{\Theta,m}$ 是正交矩阵（块对角旋转）`, R`因为 $\theta_i<1$`, R`因为之后有 LayerNorm`, R`它会改变，只是变化很小`], a: 0, e: R`每个 $2\times2$ 块都是旋转，$\boldsymbol R^\top\boldsymbol R=I$，故 $\|\boldsymbol R\boldsymbol v\|=\|\boldsymbol v\|$。对比正弦 PE 是**加**到嵌入上，会改变模长。` }),
+          NUM({ k: '计算', q: R`$d=128$。最慢的旋转频率 $\theta_{d/2}=\theta_{64}=10000^{-2(64-1)/128}$ 约是多少？`, a: 0.00011548, tol: 0.000002, e: R`$10000^{-126/128}=10^{-3.9375}\approx1.155\times10^{-4}$。最快的是 $\theta_1=10000^0=1$。注意论文的 $i$ 从 1 开始，所以指数是 $-2(i-1)/d$，与 Vaswani 的 $2i/d_{\text{model}}$（$i$ 从 0 开始）是同一组频率。` }),
+          MC({ k: '读式', q: R`2 维情形，$\theta=0.1$。query 在位置 $m=7$，key 在 $n=4$。Eq. (12) 中旋转后两个向量的夹角相比旋转前改变了多少弧度？`, o: [R`$0.3$`, R`$0.7$`, R`$1.1$`, R`$0.4$`], a: 0, e: R`query 转 $0.7$，key 转 $0.4$，相对角度变化 $(m-n)\theta=0.3$。把两者都平移 10 个位置，变化仍是 $0.3$。` }),
+          MC({ k: '对比', q: R`RoPE 与 Vaswani 的正弦 PE 的根本区别是？`, o: [R`RoPE 对 $q,k$ 做**乘性**旋转；正弦 PE 是**加**到输入嵌入上`, R`RoPE 使用可学习的频率`, R`RoPE 作用在 $v$ 上`, R`二者频率完全不同`], a: 0, e: R`原文 §3.2.2（Eq. 16 之后）：与以往“additive nature”的方法不同，RoPE 是 multiplicative 的，并且直接让相对位置出现在 $q^\top k$ 中。频率集合恰好相同（$10000^{-2i/d}$ 型）。` }),
+        ],
+      },
+      /* ------------------------------------------------------------------ 9.5 */
+      {
+        id: '9.5', title: 'VAE：Auto-Encoding Variational Bayes', en: 'Kingma & Welling, ICLR 2014', min: 25, t: ['9d'],
+        blocks: [
+          CITE({ title: 'Auto-Encoding Variational Bayes', authors: 'Kingma, Welling', year: 2014, venue: 'ICLR 2014', where: '§2.2 Eqs. (1)–(3)；§2.4 Eqs. (4)(5)；§3 Eq. (10)；Appendix B', url: 'https://arxiv.org/abs/1312.6114' }),
+          T`原文记号：粗体 $\mathbf{x}^{(i)}$ 是第 $i$ 个数据点（带括号的上标 = 样本编号），$\boldsymbol\theta$ 是生成模型（解码器）参数，$\boldsymbol\phi$ 是识别模型（编码器）参数。`,
+          D(R`⟦lp:\log p_{\boldsymbol\theta}(\mathbf{x}^{(i)})⟧ = ⟦kl:D_{KL}(q_{\boldsymbol\phi}(\mathbf{z}\mid\mathbf{x}^{(i)})\,\|\,⟦post:p_{\boldsymbol\theta}(\mathbf{z}\mid\mathbf{x}^{(i)})⟧)⟧ + ⟦L:\mathcal{L}(\boldsymbol\theta,\boldsymbol\phi;\mathbf{x}^{(i)})⟧ \qquad (1)`, {
+            lp: [R`边缘对数似然（evidence）`, R`标量`, 'log p theta of x i', R`想最大化但算不出：需要对 $\mathbf z$ 积分`],
+            kl: [R`近似后验与真后验的 KL`, R`标量 $\ge0$`, 'K L of q phi of z given x i from p theta of z given x i', R`算不出（含真后验），但非负`],
+            post: [R`真后验`, R`$\mathbf z$ 上的分布`, 'p theta of z given x i', R`intractable`],
+            L: [R`变分下界（ELBO）`, R`标量`, 'script L of theta, phi, semicolon x i', R`分号后是数据：$\mathcal L$ 是参数的函数，对每个数据点各有一个`],
+          }, {
+            say: 'log p theta of x i equals the K L divergence from q phi of z given x i to p theta of z given x i, plus script L of theta, phi, x i.',
+            gist: R`KL $\ge0$ ⇒ $\log p_{\boldsymbol\theta}(\mathbf x^{(i)})\ge\mathcal L$（Eq. 2）。最大化 $\mathcal L$ 同时：抬高证据、把 $q$ 推向真后验。`,
+            cite: R`Eq. (1)，§2.2。原文 KL 内用 $||$ 分隔两个分布。`,
+          }),
+          D(R`\mathcal{L}(\boldsymbol\theta,\boldsymbol\phi;\mathbf{x}^{(i)}) = ⟦reg:-D_{KL}(q_{\boldsymbol\phi}(\mathbf{z}\mid\mathbf{x}^{(i)})\,\|\,⟦prior:p_{\boldsymbol\theta}(\mathbf{z})⟧)⟧ + ⟦rec:\mathbb{E}_{⟦q:q_{\boldsymbol\phi}(\mathbf{z}\mid\mathbf{x}^{(i)})⟧}\big[⟦dec:\log p_{\boldsymbol\theta}(\mathbf{x}^{(i)}\mid\mathbf{z})⟧\big]⟧ \qquad (3)`, {
+            reg: [R`正则项：负 KL 到先验`, R`标量 $\le0$`, 'minus K L of q phi of z given x i from p theta of z', R`把编码分布拉向先验 $\mathcal N(\mathbf 0,\mathbf I)$`],
+            prior: [R`先验`, R`$\mathbf z$ 上的分布`, 'p theta of z', R`§3 中取 $\mathcal N(\mathbf z;\mathbf 0,\mathbf I)$`],
+            rec: [R`重建项（期望重建对数似然）`, R`标量`, 'expectation under q phi of z given x i of log p theta of x i given z', R`解码器在编码样本上还原 $\mathbf x^{(i)}$ 的能力`],
+            q: [R`编码器 / 近似后验`, R`$\mathbf z$ 上的分布`, 'q phi of z given x i', R`期望对 $\mathbf z$ 取，$\mathbf z$ 被积掉`],
+            dec: [R`解码器似然`, R`标量（$\mathbf z$ 的函数）`, 'log p theta of x i given z', R`Bernoulli 或 Gaussian MLP（附录 C）`],
+          }, { say: 'Script L equals minus the K L divergence from q phi of z given x i to the prior p theta of z, plus the expectation under q phi of log p theta of x i given z.', cite: R`Eq. (3)，§2.2。` }),
+          T`期望里的分布依赖 $\boldsymbol\phi$，梯度不能直接移进去。§2.4 的[[重参数化|reparameterization]]把随机性移到不含参数的噪声上：$\widetilde{\mathbf z}=g_{\boldsymbol\phi}(\boldsymbol\epsilon,\mathbf x)$，$\boldsymbol\epsilon\sim p(\boldsymbol\epsilon)$（Eq. 4）。高斯情形下得到可直接计算的估计量：`,
+          D(R`\begin{aligned}\mathcal{L}(\boldsymbol\theta,\boldsymbol\phi;\mathbf{x}^{(i)}) &\simeq ⟦half:\frac{1}{2}\sum_{⟦j:j⟧=1}^{⟦J:J⟧}⟧\Big(1+\log((⟦sig:\sigma_j^{(i)}⟧)^2)-(⟦mu:\mu_j^{(i)}⟧)^2-(\sigma_j^{(i)})^2\Big)\\ &\quad + ⟦mc:\frac{1}{⟦Ln:L⟧}\sum_{⟦l:l⟧=1}^{L}\log p_{\boldsymbol\theta}(\mathbf{x}^{(i)}\mid\mathbf{z}^{(i,l)})⟧\\ \text{where}\quad ⟦z:\mathbf{z}^{(i,l)}⟧ &= \boldsymbol\mu^{(i)}+\boldsymbol\sigma^{(i)}⟦odot:\odot⟧⟦eps:\boldsymbol\epsilon^{(l)}⟧\quad\text{and}\quad \boldsymbol\epsilon^{(l)}\sim\mathcal{N}(0,\mathbf{I})\end{aligned}`, {
+            half: [R`$-D_{KL}$ 的闭式`, R`标量`, 'one half sum over j from one to J', R`两个对角高斯之间的 KL 无需采样（附录 B）`],
+            j: [R`潜变量维度下标`, R`$1\le j\le J$`, 'j', R`对潜空间各维求和`],
+            J: [R`潜空间维数`, R`整数`, 'J', '—'],
+            sig: [R`编码器输出的标准差（第 $j$ 维）`, R`标量 $>0$`, 'sigma j of i', R`上标 $(i)$：属于第 $i$ 个数据点`],
+            mu: [R`编码器输出的均值（第 $j$ 维）`, R`标量`, 'mu j of i', '—'],
+            mc: [R`重建项的蒙特卡洛估计`, R`标量`, 'one over L sum over l of log p theta of x i given z i l', R`原文说 minibatch 足够大时取 $L=1$ 即可`],
+            Ln: [R`每个数据点的采样数`, R`整数`, 'L', R`**记号冲突**：与下界 $\mathcal L$ 同字母`],
+            l: [R`采样编号`, R`$1\le l\le L$`, 'l', '—'],
+            z: [R`重参数化样本`, R`$\mathbb{R}^J$`, 'z i l', R`对 $\boldsymbol\mu,\boldsymbol\sigma$ 可微`],
+            odot: [R`逐元素乘`, '—', 'elementwise product', R`对角协方差：每维独立缩放`],
+            eps: [R`标准高斯噪声`, R`$\mathbb{R}^J$`, 'epsilon l', R`不依赖任何参数`],
+          }, {
+            say: 'Script L is approximately one half times the sum over j of one plus log sigma j squared minus mu j squared minus sigma j squared, plus one over L times the sum over l of log p theta of x i given z i l, where z i l equals mu i plus sigma i elementwise times epsilon l, and epsilon l is drawn from N of zero, I.',
+            cite: R`Eq. (10)，§3。`,
+          }),
+          DER({
+            title: R`Eq. (10) 第一项：$-D_{KL}(\mathcal N(\mu,\sigma^2)\,\|\,\mathcal N(0,1))$`,
+            goal: R`一维即可（各维独立后求和）。`,
+            steps: [
+              [R`D_{KL}(q\|p)=\mathbb{E}_q[\log q(z)]-\mathbb{E}_q[\log p(z)]`, R`定义。`],
+              [R`\mathbb{E}_q[\log q(z)]=\mathbb{E}_q\Big[-\tfrac12\log(2\pi\sigma^2)-\tfrac{(z-\mu)^2}{2\sigma^2}\Big]=-\tfrac12\log(2\pi\sigma^2)-\tfrac12`, R`$\mathbb{E}_q[(z-\mu)^2]=\sigma^2$。`],
+              [R`\mathbb{E}_q[\log p(z)]=-\tfrac12\log(2\pi)-\tfrac12\,\mathbb{E}_q[z^2]=-\tfrac12\log(2\pi)-\tfrac12(\mu^2+\sigma^2)`, R`$\mathbb{E}[z^2]=\mathrm{Var}+\text{均值}^2$。`],
+              [R`D_{KL}=-\tfrac12\log\sigma^2-\tfrac12+\tfrac12(\mu^2+\sigma^2)`, R`相减，$\log(2\pi)$ 相消。`],
+              [R`-D_{KL}=\tfrac12\big(1+\log\sigma^2-\mu^2-\sigma^2\big)`, R`取负，对 $j=1..J$ 求和即 Eq. (10) 第一项（原文附录 B）。`],
+            ],
+            end: R`$\mu=0,\sigma=1$ 时为 0：编码分布恰为先验时不受罚。`,
+          }),
+          MC({ k: '读式', q: R`由 Eq. (1) 推出 $\mathcal L$ 是 $\log p_{\boldsymbol\theta}(\mathbf x^{(i)})$ 的下界，用到的唯一事实是？`, o: [R`KL 散度非负`, R`$\log$ 是凹函数`, R`先验是高斯`, R`$L=1$`], a: 0, e: R`$\log p=\mathrm{KL}+\mathcal L$ 且 $\mathrm{KL}\ge0$ ⇒ $\log p\ge\mathcal L$，当且仅当 $q_{\boldsymbol\phi}(\mathbf z\mid\mathbf x^{(i)})$ 等于真后验时取等。（用 Jensen 不等式也能推出，但 Eq. 1 这条路更直接。）` }),
+          NUM({ k: '计算', q: R`潜空间 1 维，编码器对某个 $\mathbf x$ 输出 $\mu=1$、$\sigma=1$。$D_{KL}(q\,\|\,p(\mathbf z))$ 是多少？`, a: 0.5, tol: 0.001, e: R`$-D_{KL}=\frac12(1+\log1-1-1)=-0.5$，故 $D_{KL}=0.5$。只是均值偏离先验 1 个单位，代价 $\mu^2/2$。` }),
+          MC({ k: '记号', q: R`Eq. (10) 中 $\mathbf z^{(i,l)}$ 的两个上标分别表示？`, o: [R`第 $i$ 个数据点、第 $l$ 个噪声样本`, R`第 $i$ 层、第 $l$ 维`, R`$i$ 次幂与 $l$ 次幂`, R`第 $i$ 个潜变量维度、第 $l$ 个 batch`], a: 0, e: R`带括号的上标是编号。$(i)$ 遍历数据，$(l)$ 遍历每个数据点的 $L$ 次采样。潜变量维度用的是下标 $j$。` }),
+          MC({ k: '读式', q: R`为什么要把 $\mathbf z\sim q_{\boldsymbol\phi}(\mathbf z\mid\mathbf x)$ 改写成 $\mathbf z=\boldsymbol\mu+\boldsymbol\sigma\odot\boldsymbol\epsilon$？`, o: [R`让期望的分布 $p(\boldsymbol\epsilon)$ 不依赖 $\boldsymbol\phi$，梯度可以移进期望并穿过采样`, R`为了让 $\mathbf z$ 的方差更小`, R`为了让 KL 项有闭式`, R`为了减少参数量`], a: 0, e: R`Eq. (5)：$\mathbb{E}_{q_{\boldsymbol\phi}}[f(\mathbf z)]=\mathbb{E}_{p(\boldsymbol\epsilon)}[f(g_{\boldsymbol\phi}(\boldsymbol\epsilon,\mathbf x^{(i)}))]$。右边对 $\boldsymbol\phi$ 求导可直接交换，得到低方差的 SGVB 估计量。KL 闭式是另一回事（高斯假设带来的）。` }),
+        ],
+      },
+      /* ------------------------------------------------------------------ 9.6 */
+      {
+        id: '9.6', title: 'DDPM：去噪扩散概率模型', en: 'Ho, Jain & Abbeel, NeurIPS 2020', min: 25, t: ['9d'],
+        blocks: [
+          CITE({ title: 'Denoising Diffusion Probabilistic Models', authors: 'Ho, Jain, Abbeel', year: 2020, venue: 'NeurIPS 2020', where: '§2 Eqs. (2)(4)；§3.2 Eq. (11)；§3.4 Eq. (14)；Algorithms 1–2', url: 'https://arxiv.org/abs/2006.11239' }),
+          D(R`\begin{aligned}⟦fwd:q(\mathbf{x}_{1:T}\mid\mathbf{x}_0)⟧ &:= ⟦prod:\prod_{t=1}^{T}q(\mathbf{x}_t\mid\mathbf{x}_{t-1})⟧,\\ q(\mathbf{x}_t\mid\mathbf{x}_{t-1}) &:= \mathcal{N}(⟦xt:\mathbf{x}_t⟧;⟦mean:\sqrt{1-⟦bt:\beta_t⟧}\,\mathbf{x}_{t-1}⟧,⟦var:\beta_t\mathbf{I}⟧)\end{aligned} \qquad (2)`, {
+            fwd: [R`前向（扩散）过程`, R`$\mathbf x_1,\dots,\mathbf x_T$ 上的联合分布`, 'q of x one to T given x zero', R`**固定**、无可学参数`],
+            prod: [R`马尔可夫链分解`, '—', 'product over t of q of x t given x t minus one', R`每步只依赖上一步`],
+            xt: [R`第 $t$ 步的带噪样本`, R`与图像同形，如 $\mathbb{R}^{3\times H\times W}$`, 'x t', R`$\mathcal N(\mathbf x;\boldsymbol\mu,\Sigma)$：分号前是求值点`],
+            mean: [R`均值：略微缩小上一步`, R`与 $\mathbf x$ 同形`, 'square root of one minus beta t times x t minus one', R`缩小 + 加噪，使总方差保持有界`],
+            bt: [R`噪声日程`, R`标量，$10^{-4}\to0.02$ 线性`, 'beta t', R`$T=1000$`],
+            var: [R`协方差`, R`各向同性`, 'beta t I', R`每个像素独立加方差 $\beta_t$ 的噪声`],
+          }, { say: 'q of x one to T given x zero is defined as the product over t of q of x t given x t minus one, where each step is a Gaussian with mean root one minus beta t times x t minus one and covariance beta t I.', cite: R`Eq. (2)，§2。` }),
+          D(R`q(\mathbf{x}_t\mid\mathbf{x}_0) = \mathcal{N}(\mathbf{x}_t;⟦sig:\sqrt{⟦ab:\bar\alpha_t⟧}\,\mathbf{x}_0⟧,⟦noi:(1-\bar\alpha_t)\mathbf{I}⟧),\qquad ⟦a:\alpha_t:=1-\beta_t⟧,\quad ⟦abd:\bar\alpha_t:=\prod_{s=1}^{t}\alpha_s⟧ \qquad (4)`, {
+            sig: [R`信号部分的均值`, R`与 $\mathbf x_0$ 同形`, 'square root of alpha bar t times x zero', R`原图被缩小到 $\sqrt{\bar\alpha_t}$ 倍`],
+            ab: [R`累计保留率`, R`标量 $\in(0,1)$，随 $t$ 单调减`, 'alpha bar t', '—'],
+            noi: [R`累计噪声方差`, R`各向同性`, 'one minus alpha bar t, times I', R`信号方差 + 噪声方差 $=\bar\alpha_t+(1-\bar\alpha_t)=1$（数据方差为 1 时）`],
+            a: [R`单步保留率`, R`标量`, 'alpha t is defined as one minus beta t', R`横线 $\bar\alpha$ 是累乘，不是均值`],
+            abd: [R`累乘定义`, R`标量`, 'alpha bar t is defined as the product over s from one to t of alpha s', R`$s$ 是哑指标`],
+          }, {
+            say: 'q of x t given x zero is Gaussian with mean root alpha bar t times x zero and covariance one minus alpha bar t times I.',
+            gist: R`可以**一步跳到**任意 $t$：$\mathbf x_t=\sqrt{\bar\alpha_t}\,\mathbf x_0+\sqrt{1-\bar\alpha_t}\,\boldsymbol\epsilon$，$\boldsymbol\epsilon\sim\mathcal N(\mathbf 0,\mathbf I)$。训练时不需要逐步模拟。`,
+            cite: R`Eq. (4)，§2（$\alpha_t,\bar\alpha_t$ 的定义在同一句中）。`,
+          }),
+          D(R`⟦L:L_{\mathrm{simple}}(\theta)⟧ := ⟦E:\mathbb{E}_{t,\mathbf{x}_0,\boldsymbol\epsilon}⟧\Big[\big\|⟦eps:\boldsymbol\epsilon⟧ - ⟦net:\boldsymbol\epsilon_\theta(⟦xt:\sqrt{\bar\alpha_t}\,\mathbf{x}_0+\sqrt{1-\bar\alpha_t}\,\boldsymbol\epsilon⟧,\ ⟦t:t⟧)⟧\big\|^2\Big] \qquad (14)`, {
+            L: [R`简化训练目标`, R`标量，$\theta$ 的函数`, 'L simple of theta', R`“simple”：丢掉了 Eq. (12) 里随 $t$ 变化的权重系数`],
+            E: [R`对时间步、数据、噪声取期望`, R`$t\sim\mathrm{Uniform}(\{1,\dots,T\})$`, 'expectation over t, x zero, epsilon', R`实际是每个样本随机抽一个 $t$（Algorithm 1）`],
+            eps: [R`真实加入的噪声`, R`$\sim\mathcal N(\mathbf 0,\mathbf I)$，与 $\mathbf x_0$ 同形`, 'epsilon', R`回归目标`],
+            net: [R`噪声预测网络`, R`与 $\mathbf x$ 同形（U-Net 输出）`, 'epsilon theta of x t and t', R`从带噪输入猜出加了什么噪声`],
+            xt: [R`由 Eq. (4) 一步合成的 $\mathbf x_t$`, R`与 $\mathbf x_0$ 同形`, 'root alpha bar t x zero plus root one minus alpha bar t epsilon', R`重参数化：$\mathbf x_t$ 写成 $\mathbf x_0$ 与 $\boldsymbol\epsilon$ 的函数`],
+            t: [R`时间步（作为网络输入）`, R`整数，经正弦嵌入`, 't', R`同一个网络服务所有噪声等级`],
+          }, {
+            say: 'L simple of theta is defined as the expectation over t, x zero and epsilon of the squared norm of epsilon minus epsilon theta of root alpha bar t x zero plus root one minus alpha bar t epsilon, and t.',
+            cite: R`Eq. (14)，§3.4。`,
+          }),
+          EQ(R`\mathbf{x}_{t-1}=\frac{1}{\sqrt{\alpha_t}}\Big(\mathbf{x}_t-\frac{1-\alpha_t}{\sqrt{1-\bar\alpha_t}}\,\boldsymbol\epsilon_\theta(\mathbf{x}_t,t)\Big)+\sigma_t\mathbf{z},\qquad \mathbf{z}\sim\mathcal{N}(\mathbf{0},\mathbf{I})\ \text{if}\ t>1,\ \text{else}\ \mathbf{z}=\mathbf{0}`, 'x t minus one equals one over root alpha t times x t minus one minus alpha t over root one minus alpha bar t times epsilon theta of x t, t, plus sigma t z.', R`Algorithm 2 第 4 行（采样）。$1-\alpha_t=\beta_t$，与 Eq. (11) 中写 $\beta_t$ 的形式相同。`),
+          NOTE('paper', R`$\sigma_t^2$ 原文给了**两种**选择：$\sigma_t^2=\beta_t$ 或 $\sigma_t^2=\tilde\beta_t=\frac{1-\bar\alpha_{t-1}}{1-\bar\alpha_t}\beta_t$，“had similar results”；前者对 $\mathbf x_0\sim\mathcal N(\mathbf 0,\mathbf I)$ 最优，后者对 $\mathbf x_0$ 为确定点最优（§3.2）。最后一步 $t=1$ 不加噪声，直接输出均值。`),
+          NUM({ k: '计算', q: R`$\beta_1=0.1$，$\beta_2=0.2$。$\bar\alpha_2$ 是多少？`, a: 0.72, tol: 0.001, e: R`$\alpha_1=0.9,\ \alpha_2=0.8$，$\bar\alpha_2=0.9\times0.8=0.72$。横线是**累乘**，不是平均。` }),
+          NUM({ k: '计算', q: R`某步 $\bar\alpha_t=0.36$。由 Eq. (4)，$\mathbf x_t$ 中噪声 $\boldsymbol\epsilon$ 前的系数是多少？`, a: 0.8, tol: 0.001, e: R`$\sqrt{1-0.36}=0.8$；信号系数 $\sqrt{0.36}=0.6$。注意 Eq. (4) 写的是**方差** $(1-\bar\alpha_t)\mathbf I$，系数要开根号。` }),
+          MC({ k: '读式', q: R`论文的线性日程（$\beta$ 从 $10^{-4}$ 到 $0.02$，$T=1000$）下 $\bar\alpha_T\approx4\times10^{-5}$。这意味着：`, o: [R`$\mathbf x_T$ 几乎是纯标准高斯噪声，与 $\mathbf x_0$ 几乎无关`, R`$\mathbf x_T$ 几乎等于 $\mathbf x_0$`, R`噪声方差约 $4\times10^{-5}$`, R`$T$ 步后图像被放大`], a: 0, e: R`信号系数 $\sqrt{\bar\alpha_T}\approx0.006$，噪声方差 $1-\bar\alpha_T\approx1$。所以采样可以从 $\mathbf x_T\sim\mathcal N(\mathbf 0,\mathbf I)$ 开始（Algorithm 2 第 1 行）。` }),
+          MC({ k: '读式', q: R`$\boldsymbol\epsilon_\theta(\mathbf x_t,t)$ 被训练去输出什么？`, o: [R`把 $\mathbf x_0$ 变成 $\mathbf x_t$ 时加入的那份噪声 $\boldsymbol\epsilon$`, R`干净图像 $\mathbf x_0$`, R`$\mathbf x_{t-1}$`, R`噪声日程 $\beta_t$`], a: 0, e: R`$L_{\mathrm{simple}}$ 是对 $\boldsymbol\epsilon$ 的回归（MSE）。有了预测噪声，可以反推 $\hat{\mathbf x}_0=(\mathbf x_t-\sqrt{1-\bar\alpha_t}\boldsymbol\epsilon_\theta)/\sqrt{\bar\alpha_t}$（Eq. 15），也可以算出反向均值（Eq. 11）。` }),
+        ],
+      },
+      /* ------------------------------------------------------------------ 9.7 */
+      {
+        id: '9.7', title: 'PPO：近端策略优化', en: 'Schulman et al., 2017', min: 25, t: ['9e'],
+        blocks: [
+          CITE({ title: 'Proximal Policy Optimization Algorithms', authors: 'Schulman, Wolski, Dhariwal, Radford, Klimov', year: 2017, venue: 'arXiv 2017', where: '§2 Eqs. (1)–(5)；§3 Eqs. (6)(7)；§4 Eq. (8)；§5 Eq. (9)', url: 'https://arxiv.org/abs/1707.06347' }),
+          T`起点是策略梯度估计量 Eq. (1)：$\hat g=\hat{\mathbb{E}}_t\big[\nabla_\theta\log\pi_\theta(a_t\mid s_t)\hat A_t\big]$。帽子 $\hat{\mathbb E}_t$ 是**有限批样本上的经验平均**，不是真期望。为了能在同一批数据上做多步优化，PPO 用概率比替代 $\log\pi$：`,
+          EQ(R`r_t(\theta)=\frac{\pi_\theta(a_t\mid s_t)}{\pi_{\theta_{\text{old}}}(a_t\mid s_t)},\qquad L^{CPI}(\theta)=\hat{\mathbb{E}}_t\Big[\frac{\pi_\theta(a_t\mid s_t)}{\pi_{\theta_{\text{old}}}(a_t\mid s_t)}\hat A_t\Big]=\hat{\mathbb{E}}_t\big[r_t(\theta)\hat A_t\big]`, 'r t of theta is pi theta of a t given s t over pi theta old of a t given s t; L C P I is the empirical mean of r t times A hat t.', R`Eq. (6)。$r_t(\theta_{\text{old}})=1$；在 $\theta_{\text{old}}$ 处 $\nabla L^{CPI}$ 与 $\hat g$ 相同。`),
+          D(R`⟦L:L^{CLIP}(\theta)⟧ = ⟦E:\hat{\mathbb{E}}_t⟧\Big[⟦min:\min\big(⟦un:⟦r:r_t(\theta)⟧⟦A:\hat A_t⟧⟧,\ ⟦cl:\operatorname{clip}(r_t(\theta),1-⟦eps:\epsilon⟧,1+\epsilon)\hat A_t⟧\big)⟧\Big] \qquad (7)`, {
+            L: [R`裁剪替代目标`, R`标量，**最大化**`, 'L clip of theta', '—'],
+            E: [R`批内经验平均`, R`对时间步 $t$ 平均`, 'empirical expectation over t', R`$N$ 个 actor × $T$ 步的数据`],
+            min: [R`取两者较小（悲观）`, R`标量`, 'minimum of', R`结果是未裁剪目标的下界`],
+            un: [R`未裁剪项`, R`标量`, 'r t times A hat t', R`就是 $L^{CPI}$ 的被平均量`],
+            r: [R`新旧策略的概率比`, R`标量 $>0$`, 'r t of theta', R`$=1$ 表示策略未变`],
+            A: [R`优势估计`, R`标量`, 'A hat t', R`动作比平均好多少；帽子 = 估计值`],
+            cl: [R`裁剪后的项`, R`标量`, 'clip of r t, one minus epsilon, one plus epsilon, times A hat t', R`把比率截断到 $[1-\epsilon,1+\epsilon]$`],
+            eps: [R`裁剪范围`, R`超参数，原文“say, $\epsilon=0.2$”`, 'epsilon', R`注意它不是 Adam 的 $\epsilon$，也不是噪声`],
+          }, {
+            say: 'L clip of theta equals the empirical expectation over t of the minimum of r t times A hat t, and clip of r t between one minus epsilon and one plus epsilon, times A hat t.',
+            gist: R`$\hat A_t>0$：比率超过 $1+\epsilon$ 后目标不再增长（梯度为 0）；$\hat A_t<0$：比率低于 $1-\epsilon$ 后不再增长。让目标**变差**的方向从不被裁剪。`,
+            cite: R`Eq. (7)，§3。`,
+          }),
+          T`§4 的替代方案：KL 惩罚 + 自适应系数（Eq. 8）：$L^{KLPEN}(\theta)=\hat{\mathbb{E}}_t\big[r_t(\theta)\hat A_t-\beta\,\mathrm{KL}[\pi_{\theta_{\text{old}}}(\cdot\mid s_t),\pi_\theta(\cdot\mid s_t)]\big]$。每轮更新后算 $d=\hat{\mathbb{E}}_t[\mathrm{KL}]$：若 $d<d_{\text{targ}}/1.5$，$\beta\leftarrow\beta/2$；若 $d>d_{\text{targ}}\times1.5$，$\beta\leftarrow\beta\times2$。原文实验中它不如裁剪。`,
+          D(R`L_t^{CLIP+VF+S}(\theta) = \hat{\mathbb{E}}_t\big[L_t^{CLIP}(\theta) ⟦vf:-c_1L_t^{VF}(\theta)⟧ ⟦ent:+c_2S[\pi_\theta](s_t)⟧\big] \qquad (9)`, {
+            vf: [R`价值函数损失（减去）`, R`标量`, 'minus c one times L t V F', R`$L_t^{VF}=(V_\theta(s_t)-V_t^{\text{targ}})^2$；目标是**最大化**，所以平方误差前是负号`],
+            ent: [R`熵奖励（加上）`, R`标量`, 'plus c two times S of pi theta at s t', R`鼓励探索；$c_1,c_2$ 是系数`],
+          }, { say: 'L t clip plus V F plus S equals the empirical expectation of L t clip minus c one L t V F plus c two times the entropy S of pi theta at s t.', gist: R`策略与价值网络共享参数时用这个组合目标。`, cite: R`Eq. (9)，§5。` }),
+          NUM({ k: '计算', q: R`单个时间步：$\hat A_t=2$，$r_t(\theta)=1.5$，$\epsilon=0.2$。$L^{CLIP}$ 中括号里的值是多少？`, a: 2.4, tol: 0.001, e: R`未裁剪 $1.5\times2=3$；裁剪 $\mathrm{clip}(1.5)=1.2$，$1.2\times2=2.4$；取 $\min=2.4$。` }),
+          NUM({ k: '计算', q: R`$\hat A_t=-1$，$r_t(\theta)=0.5$，$\epsilon=0.2$。括号里的值是多少？`, a: -0.8, tol: 0.001, e: R`未裁剪 $0.5\times(-1)=-0.5$；裁剪 $0.8\times(-1)=-0.8$；$\min=-0.8$。比率已低于 $1-\epsilon$，继续降低 $\pi_\theta(a_t\mid s_t)$ 不再带来收益。` }),
+          MC({ k: '读式', q: R`$\hat A_t>0$ 且 $r_t(\theta)>1+\epsilon$ 时，该样本对 $\nabla_\theta L^{CLIP}$ 的贡献是？`, o: [R`0`, R`与 $L^{CPI}$ 的梯度相同`, R`方向相反`, R`取决于 $\beta$`], a: 0, e: R`此时 $\min$ 选中裁剪项 $(1+\epsilon)\hat A_t$，它是常数，不依赖 $\theta$。所以 PPO 不会因这个样本把策略继续推远。` }),
+          MC({ k: '读式', q: R`Eq. (9) 中 $c_1L_t^{VF}$ 前为什么是负号？`, o: [R`整个目标是被**最大化**的，而价值误差需要被最小化`, R`为了让价值函数变大`, R`印刷错误`, R`因为 $c_1<0$`], a: 0, e: R`原文说该目标“(approximately) maximized each iteration”。实现里通常取负号变成 loss 做最小化，于是价值项变成 $+c_1L^{VF}$、熵项变成 $-c_2S$。读代码与读论文时注意符号翻转。` }),
+        ],
+      },
+      /* ------------------------------------------------------------------ 9.8 */
+      {
+        id: '9.8', title: 'InstructGPT 与 DPO', en: 'Ouyang et al. 2022; Rafailov et al. 2023', min: 30, t: ['9e'],
+        blocks: [
+          CITE({ title: 'Training language models to follow instructions with human feedback', authors: 'Ouyang, Wu, Jiang, Almeida, Wainwright, Mishkin, et al.', year: 2022, venue: 'NeurIPS 2022', where: '§3.5 Eqs. (1)(2)', url: 'https://arxiv.org/abs/2203.02155' }),
+          D(R`⟦loss:\operatorname{loss}(\theta)⟧ = -⟦norm:\frac{1}{\binom{K}{2}}⟧ ⟦E:E_{(x,y_w,y_l)\sim D}⟧\big[\log\big(⟦sig:\sigma⟧\big(⟦diff:r_\theta(x,⟦yw:y_w⟧)-r_\theta(x,⟦yl:y_l⟧)⟧\big)\big)\big] \qquad (1)`, {
+            loss: [R`奖励模型（RM）损失`, R`标量，$\theta$ = **RM 参数**`, 'loss of theta', R`本文里 $\theta$ 属于奖励模型，策略参数用 $\phi$`],
+            norm: [R`按比较对数归一化`, R`$K$ 个回答两两组合 $\binom K2$ 对`, 'one over K choose two', R`$K\in[4,9]$；同一提示的所有对作为一个 batch 元素，避免过拟合`],
+            E: [R`对比较数据取期望`, R`$D$：人工比较数据集`, 'expectation over x, y w, y l drawn from D', R`原文用普通 $E$ 而非 $\mathbb E$`],
+            sig: [R`logistic 函数`, R`$\sigma(u)=1/(1+e^{-u})$`, 'sigma', R`Bradley–Terry：奖励差 = 偏好的对数几率`],
+            diff: [R`奖励差`, R`标量`, 'r theta of x, y w minus r theta of x, y l', R`只有差值有意义 ⇒ RM 对整体平移不变`],
+            yw: [R`被偏好的回答（win）`, R`token 序列`, 'y w', '—'],
+            yl: [R`较差的回答（lose）`, R`token 序列`, 'y l', '—'],
+          }, { say: 'loss of theta equals minus one over K choose two, times the expectation over x, y w, y l from D, of log sigma of r theta of x, y w minus r theta of x, y l.', cite: R`Eq. (1)，§3.5。` }),
+          D(R`\begin{aligned}\operatorname{objective}(⟦phi:\phi⟧) = {}&E_{(x,y)\sim D_{⟦pirl:\pi_\phi^{\mathrm{RL}}⟧}}\big[⟦r:r_\theta(x,y)⟧ ⟦kl:-\beta\log\big(\pi_\phi^{\mathrm{RL}}(y\mid x)/⟦sft:\pi^{\mathrm{SFT}}(y\mid x)⟧\big)⟧\big]\\ &⟦ptx:+\gamma E_{x\sim D_{\text{pretrain}}}\big[\log(\pi_\phi^{\mathrm{RL}}(x))\big]⟧\end{aligned} \qquad (2)`, {
+            phi: [R`策略参数`, R`向量`, 'phi', R`与 DPO 论文记号相反（DPO 中 $\pi_\theta$ 是策略，$r_\phi$ 是 RM）`],
+            pirl: [R`正在训练的 RL 策略`, R`$y$ 上的条件分布`, 'pi phi R L', R`$(x,y)\sim D_{\pi_\phi^{\mathrm{RL}}}$：提示来自数据集，回答由当前策略生成`],
+            r: [R`冻结的奖励模型打分`, R`标量`, 'r theta of x, y', R`归一化使示范数据平均得分为 0`],
+            kl: [R`逐样本 KL 惩罚`, R`标量`, 'minus beta log of pi phi R L of y given x over pi S F T of y given x', R`它对 $y\sim\pi^{\mathrm{RL}}$ 的期望是 $-\beta\,\mathrm{KL}(\pi^{\mathrm{RL}}\,\|\,\pi^{\mathrm{SFT}})$；原文是逐 token 施加`],
+            sft: [R`监督微调模型`, R`冻结的参考分布`, 'pi S F T', '—'],
+            ptx: [R`预训练梯度混合（PPO-ptx）`, R`标量`, 'plus gamma times the expectation over pretraining x of log pi phi R L of x', R`$\gamma=0$ 时即为“PPO”模型；用于修复公开 NLP 基准上的性能回退`],
+          }, { say: 'objective of phi equals the expectation over x, y from the RL policy of r theta of x, y minus beta log of pi R L over pi S F T, plus gamma times the expectation over pretraining data of log pi R L of x.', cite: R`Eq. (2)，§3.5。` }),
+          CITE({ title: 'Direct Preference Optimization: Your Language Model is Secretly a Reward Model', authors: 'Rafailov, Sharma, Mitchell, Ermon, Manning, Finn', year: 2023, venue: 'NeurIPS 2023', where: '§3 Eqs. (1)–(3)；§4 Eqs. (4)–(7) 与梯度式（无编号）；Appendix A.1', url: 'https://arxiv.org/abs/2305.18290' }),
+          T`DPO 的出发点就是第 0 章拆过的 KL 约束奖励最大化（Eq. 3）。它的**最优解有闭式**（Eq. 4），反解出奖励（Eq. 5）：`,
+          EQ(R`\pi_r(y\mid x)=\frac{1}{Z(x)}\pi_{\text{ref}}(y\mid x)\exp\Big(\frac{1}{\beta}r(x,y)\Big),\qquad r(x,y)=\beta\log\frac{\pi_r(y\mid x)}{\pi_{\text{ref}}(y\mid x)}+\beta\log Z(x)`, 'pi r of y given x equals one over Z of x times pi ref of y given x times exp of r over beta; equivalently r equals beta log of pi r over pi ref plus beta log Z of x.', R`Eqs. (4)(5)。$Z(x)=\sum_y\pi_{\text{ref}}(y\mid x)\exp(\frac1\beta r(x,y))$ 是配分函数，对所有回答求和，算不出。`),
+          DER({
+            title: R`从 Bradley–Terry 到 $\mathcal L_{\mathrm{DPO}}$`,
+            goal: R`BT 模型（Eq. 1）：$p^*(y_1\succ y_2\mid x)=\sigma(r^*(x,y_1)-r^*(x,y_2))$。把 Eq. (5) 代入。`,
+            steps: [
+              [R`r^*(x,y_1)-r^*(x,y_2)=\beta\log\frac{\pi^*(y_1\mid x)}{\pi_{\text{ref}}(y_1\mid x)}+\beta\log Z(x)-\beta\log\frac{\pi^*(y_2\mid x)}{\pi_{\text{ref}}(y_2\mid x)}-\beta\log Z(x)`, R`两个回答共用同一个 $x$，所以是同一个 $Z(x)$。`],
+              [R`p^*(y_1\succ y_2\mid x)=\sigma\Big(\beta\log\frac{\pi^*(y_1\mid x)}{\pi_{\text{ref}}(y_1\mid x)}-\beta\log\frac{\pi^*(y_2\mid x)}{\pi_{\text{ref}}(y_2\mid x)}\Big)`, R`$\beta\log Z(x)$ 相消——这是整篇论文的关键一步（原文 Eq. 6 写成 $1/(1+\exp(\cdot))$ 的形式）。`],
+              [R`\mathcal{L}_{\mathrm{DPO}}=-\mathbb{E}_{(x,y_w,y_l)\sim\mathcal{D}}\Big[\log\sigma\Big(\beta\log\frac{\pi_\theta(y_w\mid x)}{\pi_{\text{ref}}(y_w\mid x)}-\beta\log\frac{\pi_\theta(y_l\mid x)}{\pi_{\text{ref}}(y_l\mid x)}\Big)\Big]`, R`把 $\pi^*$ 换成参数化策略 $\pi_\theta$，对偏好数据做最大似然 = 最小化负对数似然。`],
+            ],
+            end: R`奖励模型被“吸收”进策略：不需要单独训练 RM，也不需要 RL 采样。`,
+          }),
+          D(R`⟦L:\mathcal{L}_{\mathrm{DPO}}(\pi_\theta;\pi_{\text{ref}})⟧ = -\mathbb{E}_{(x,y_w,y_l)\sim\mathcal{D}}\Big[\log⟦sig:\sigma⟧\Big(⟦rw:\beta⟦lw:\log\frac{\pi_\theta(y_w\mid x)}{\pi_{\text{ref}}(y_w\mid x)}⟧⟧-⟦rl:\beta\log\frac{\pi_\theta(y_l\mid x)}{\pi_{\text{ref}}(y_l\mid x)}⟧\Big)\Big] \qquad (7)`, {
+            L: [R`DPO 损失`, R`标量`, 'L D P O of pi theta, semicolon pi ref', R`分号后的 $\pi_{\text{ref}}$ 是固定的条件`],
+            sig: [R`logistic`, R`$\mathbb{R}\to(0,1)$`, 'sigma', R`整体 = 二分类交叉熵：“$y_w$ 胜”的对数概率`],
+            rw: [R`$y_w$ 的隐式奖励 $\hat r_\theta(x,y_w)$`, R`标量`, 'beta log pi theta of y w over pi ref of y w', R`§4 定义 $\hat r_\theta(x,y)=\beta\log\frac{\pi_\theta(y\mid x)}{\pi_{\text{ref}}(y\mid x)}$`],
+            lw: [R`对数概率比`, R`标量；序列级`, 'log of pi theta of y w given x over pi ref of y w given x', R`$\log\pi(y\mid x)=\sum_t\log\pi(y_t\mid x,y_{<t})$：实现上是 token 对数概率之和之差`],
+            rl: [R`$y_l$ 的隐式奖励`, R`标量`, 'beta log pi theta of y l over pi ref of y l', R`被减去`],
+          }, {
+            say: 'L D P O equals minus the expectation over x, y w, y l of log sigma of beta log pi theta of y w over pi ref of y w, minus beta log pi theta of y l over pi ref of y l.',
+            gist: R`提高 $y_w$ 相对参考模型的似然、降低 $y_l$ 的；$\beta$ 控制偏离 $\pi_{\text{ref}}$ 的力度。`,
+            cite: R`Eq. (7)，§4。`,
+          }),
+          EQ(R`\nabla_\theta\mathcal{L}_{\mathrm{DPO}}=-\beta\,\mathbb{E}_{(x,y_w,y_l)\sim\mathcal{D}}\Big[\underbrace{\sigma(\hat r_\theta(x,y_l)-\hat r_\theta(x,y_w))}_{\text{higher weight when reward estimate is wrong}}\Big[\nabla_\theta\log\pi(y_w\mid x)-\nabla_\theta\log\pi(y_l\mid x)\Big]\Big]`, 'The gradient of L D P O equals minus beta times the expectation of sigma of r hat of y l minus r hat of y w, times the gradient of log pi of y w minus the gradient of log pi of y l.', R`§4 “What does the DPO update do?”，无编号。`),
+          NUM({ k: '计算', q: R`InstructGPT 中标注者对同一提示排序 $K=9$ 个回答。Eq. (1) 的归一化分母 $\binom K2$ 是多少？`, a: 36, tol: 0.5, e: R`$\binom92=36$。这 36 对作为**一个** batch 元素：每个回答只需一次 RM 前向（共 9 次，而不是把 36 对逐对送入、共 72 次前向）。` }),
+          NUM({ k: '计算', q: R`训练开始时 $\pi_\theta=\pi_{\text{ref}}$。单个样本的 DPO 损失是多少（自然对数）？`, a: 0.693147, tol: 0.001, e: R`两个对数比都为 0，$-\log\sigma(0)=-\log\frac12=\ln2\approx0.693$。与一个“抛硬币”的偏好分类器相同。` }),
+          MC({ k: '读式', q: R`DPO 推导中，为什么无法计算的 $Z(x)$ 最终消失了？`, o: [R`BT 模型只用同一提示 $x$ 下两个回答的奖励**差**，$\beta\log Z(x)$ 相消`, R`因为 $Z(x)=1$`, R`因为 $\beta\to0$`, R`因为用蒙特卡洛估计了 $Z(x)$`], a: 0, e: R`Eq. (5) 中 $\beta\log Z(x)$ 只依赖 $x$。偏好概率只依赖奖励差，所以它在相减时抵消。` }),
+          MC({ k: '读式', q: R`DPO 梯度中的权重 $\sigma(\hat r_\theta(x,y_l)-\hat r_\theta(x,y_w))$ 什么时候大？`, o: [R`当前隐式奖励把 $y_l$ 排得比 $y_w$ 高（排错）时`, R`当前已经排对且差距很大时`, R`$\beta$ 很小时`, R`$y_w$ 很长时`], a: 0, e: R`$\hat r(y_l)>\hat r(y_w)$ 时 sigmoid 的输入为正，权重接近 1；排对且差距大时权重接近 0。原文标注：“higher weight when reward estimate is wrong”。` }),
+          MC({ k: '记号', q: R`InstructGPT Eq. (2) 与 DPO Eq. (3) 中，**策略**参数分别是哪个字母？`, o: [R`InstructGPT：$\phi$；DPO：$\theta$`, R`都是 $\theta$`, R`都是 $\phi$`, R`InstructGPT：$\theta$；DPO：$\phi$`], a: 0, e: R`InstructGPT 写 $\pi_\phi^{\mathrm{RL}}$ 与 $r_\theta$；DPO 写 $\pi_\theta$ 与 $r_\phi$。字母只是名字，按“谁在被优化、谁被冻结”来读，不要按字母。` }),
+        ],
+      },
+      /* ------------------------------------------------------------------ 9.9 */
+      {
+        id: '9.9', title: 'InfoNCE 与 CLIP', en: 'van den Oord et al. 2018; Radford et al. 2021', min: 25, t: ['9f'],
+        blocks: [
+          CITE({ title: 'Representation Learning with Contrastive Predictive Coding', authors: 'van den Oord, Li, Vinyals', year: 2018, venue: 'arXiv 2018', where: '§2.2 Eqs. (2)(3)；§2.3 Eq. (4) 与互信息界', url: 'https://arxiv.org/abs/1807.03748' }),
+          T`CPC 想让打分函数 $f_k$ 估计一个**密度比**（Eq. 2）：$f_k(x_{t+k},c_t)\propto\frac{p(x_{t+k}\mid c_t)}{p(x_{t+k})}$，并取对数双线性形式（Eq. 3）：$f_k(x_{t+k},c_t)=\exp\big(z_{t+k}^TW_kc_t\big)$。`,
+          D(R`⟦L:\mathcal{L}_{N}⟧ = -⟦E:\mathop{\mathbb{E}}_{X}⟧\left[\log\frac{⟦pos:f_k(x_{t+k},c_t)⟧}{⟦den:\sum_{x_j\in X}f_k(x_j,c_t)⟧}\right] \qquad (4)`, {
+            L: [R`InfoNCE 损失`, R`标量`, 'L sub N', R`下标 $N$ = 每组样本数`],
+            E: [R`对样本组 $X$ 取期望`, R`$X=\{x_1,\dots,x_N\}$`, 'expectation over X', R`每组 1 个正样本（来自 $p(x_{t+k}\mid c_t)$）+ $N-1$ 个负样本（来自 $p(x_{t+k})$）`],
+            pos: [R`正样本得分`, R`标量 $>0$`, 'f k of x t plus k, c t', R`$=\exp(z_{t+k}^TW_kc_t)$：正样本编码与上下文的双线性打分`],
+            den: [R`组内所有样本得分之和`, R`标量`, 'sum over x j in X of f k of x j, c t', R`包含正样本自己`],
+          }, {
+            say: 'L N equals minus the expectation over X of log of f k of x t plus k, c t, over the sum over x j in X of f k of x j, c t.',
+            gist: R`就是 $N$ 选 1 的分类交叉熵：logits $=z^TW_kc_t$，正确类 = 正样本。最优 $f_k$ 正比于密度比，与 $N$ 无关（Eq. 5）。`,
+            cite: R`Eq. (4)，§2.3。`,
+          }),
+          EQ(R`I(x_{t+k},c_t)\ \ge\ \log(N)-\mathcal{L}_{N}`, 'The mutual information between x t plus k and c t is at least log N minus L N.', R`§2.3（证明在附录 A）。$N$ 越大，这个下界能越紧；但下界永远不超过 $\log N$。`),
+          CITE({ title: 'Learning Transferable Visual Models From Natural Language Supervision', authors: 'Radford, Kim, Hallacy, Ramesh, Goh, Agarwal, et al.', year: 2021, venue: 'ICML 2021', where: '§2.3 Figure 3（numpy 伪代码）；§2.5', url: 'https://arxiv.org/abs/2103.00020' }),
+          T`CLIP 原文**没有**写成公式，损失只在 Figure 3 的伪代码里：{{logits = np.dot(I_e, T_e.T) * np.exp(t)}}，两次 {{cross_entropy_loss(logits, labels, axis=0/1)}}，再取平均。下面是该伪代码的数学转写（记号为本课程所加）：`,
+          D(R`⟦L:\mathcal{L}⟧ = -\frac{1}{2n}\sum_{i=1}^{n}\Big[⟦i2t:\log\frac{\exp(⟦s:s_{ii}⟧/⟦tau:\tau⟧)}{\sum_{j=1}^{n}\exp(s_{ij}/\tau)}⟧ + ⟦t2i:\log\frac{\exp(s_{ii}/\tau)}{\sum_{j=1}^{n}\exp(s_{ji}/\tau)}⟧\Big],\qquad ⟦cos:s_{ij}=\frac{\langle I_i,T_j\rangle}{\|I_i\|\,\|T_j\|}⟧`, {
+            L: [R`对称对比损失`, R`标量`, 'script L', R`伪代码中 {{loss = (loss_i + loss_t)/2}}`],
+            i2t: [R`图→文方向`, R`第 $i$ 行的 $n$ 选 1 交叉熵`, 'log softmax over row i at the diagonal', R`第 $i$ 张图在 batch 内所有文本中找到自己的配对`],
+            t2i: [R`文→图方向`, R`第 $i$ 列的 $n$ 选 1 交叉熵`, 'log softmax over column i at the diagonal', R`同一个相似度矩阵按列再做一次`],
+            s: [R`配对的相似度（对角元）`, R`标量 $\in[-1,1]$`, 's i i', R`{{labels = np.arange(n)}}：正样本在对角线上`],
+            tau: [R`温度`, R`标量 $>0$，可学习`, 'tau', R`伪代码乘 $e^{t}$，即 $e^{t}=1/\tau$；以对数形式参数化`],
+            cos: [R`余弦相似度`, R`$n\times n$ 矩阵的元素`, 's i j equals cosine of image i and text j', R`伪代码先 {{l2_normalize}}，再点积`],
+          }, {
+            say: 'The loss equals minus one over two n times the sum over i of the log softmax at the diagonal along rows plus along columns, with cosine similarities divided by temperature tau.',
+            gist: R`batch 内其余 $n-1$ 个配对充当负样本，每行、每列都是一个 InfoNCE。`,
+            cite: R`Figure 3 伪代码的转写，非原文公式。`,
+          }),
+          NOTE('paper', R`§2.5：温度“initialized to the equivalent of 0.07”，并裁剪使 logits 的缩放不超过 100（即 $1/\tau\le100$）；batch 大小 32,768。对 InfoNCE 而言，$N$ 就是 batch 大小。`),
+          NUM({ k: '计算', q: R`CPC 中每组 $N=256$ 个样本。互信息下界 $\log(N)-\mathcal L_N$ 最多能达到多少 nat？`, a: 5.545177, tol: 0.01, e: R`$\mathcal L_N\ge0$，所以下界 $\le\ln256\approx5.545$ nat（$=8$ bit）。这就是“对比学习要大 batch”的一个理论理由。` }),
+          NUM({ k: '计算', q: R`CLIP 温度初始化为 $\tau=0.07$。伪代码中 logits 的缩放倍数 $e^{t}$ 初始约为多少？`, a: 14.2857, tol: 0.01, e: R`$e^{t}=1/\tau=1/0.07\approx14.29$；训练中上限裁剪到 100。` }),
+          MC({ k: '读式', q: R`InfoNCE 的 $\mathcal L_N$ 若等于 $\log N$，说明什么？`, o: [R`模型对正负样本完全无法区分，互信息下界为 0`, R`模型完美区分`, R`互信息为 $\log N$`, R`负样本太少`], a: 0, e: R`所有 $f_k$ 相等时 softmax 均匀，交叉熵 $=\log N$，下界 $\log N-\log N=0$。` }),
+          MC({ k: '形状', q: R`CLIP 伪代码中 batch 大小为 $n$。{{logits}} 的形状与正样本位置？`, o: [R`$n\times n$，正样本在对角线`, R`$n\times d_e$，正样本在第一列`, R`$n\times 1$`, R`$d_e\times d_e$，正样本在对角线`], a: 0, e: R`{{np.dot(I_e, T_e.T)}}：$(n\times d_e)(d_e\times n)=n\times n$；{{labels = np.arange(n)}} 表示第 $i$ 张图配第 $i$ 段文本。` }),
+        ],
+      },
+      /* ------------------------------------------------------------------ 9.10 */
+      {
+        id: '9.10', title: 'DPR 与 RAG：检索作为隐变量', en: 'Karpukhin et al. 2020; Lewis et al. 2020', min: 30, t: ['9f'],
+        blocks: [
+          CITE({ title: 'Dense Passage Retrieval for Open-Domain Question Answering', authors: 'Karpukhin, Oğuz, Min, Lewis, Wu, Edunov, Chen, Yih', year: 2020, venue: 'EMNLP 2020', where: '§3.1 Eq. (1)；§3.2 Eq. (2) 与 in-batch negatives', url: 'https://arxiv.org/abs/2004.04906' }),
+          D(R`⟦sim:\mathrm{sim}(q,p)⟧ = ⟦eq:E_Q(q)⟧^{⟦tr:\intercal⟧}⟦ep:E_P(p)⟧ \qquad (1)`, {
+            sim: [R`问题–段落相似度`, R`标量`, 'sim of q, p', R`**点积**，不是余弦（没有归一化）`],
+            eq: [R`问题编码器`, R`文本 $\to\mathbb{R}^{d}$，$d=768$`, 'E Q of q', R`BERT-base 的 [CLS] 表示`],
+            tr: [R`转置`, '—', 'transpose', R`原文用 $^\intercal$ 记号`],
+            ep: [R`段落编码器`, R`文本 $\to\mathbb{R}^{d}$`, 'E P of p', R`与 $E_Q$ 是**两个独立**的 BERT（双塔）`],
+          }, { say: 'sim of q, p equals E Q of q transpose times E P of p.', gist: R`可分解：段落向量可以离线全部算好、建索引（FAISS），在线只编码问题，做最大内积检索（MIPS）。`, cite: R`Eq. (1)，§3.1。` }),
+          D(R`\begin{aligned}&L(q_i,⟦pp:p_i^+⟧,⟦pn:p_{i,1}^-,\cdots,p_{i,n}^-⟧)\\ &\quad= -\log\frac{⟦num:e^{\mathrm{sim}(q_i,p_i^+)}⟧}{e^{\mathrm{sim}(q_i,p_i^+)}+⟦neg:\sum_{j=1}^{n}e^{\mathrm{sim}(q_i,p_{i,j}^-)}⟧}\end{aligned} \qquad (2)`, {
+            pp: [R`正段落`, R`文本`, 'p i plus', R`包含答案的段落`],
+            pn: [R`$n$ 个负段落`, R`文本`, 'p i one minus through p i n minus', R`随机 / BM25 难负例 / 其他问题的正段落`],
+            num: [R`正样本的指数得分`, R`标量 $>0$`, 'e to the sim of q i and p i plus', '—'],
+            neg: [R`负样本得分之和`, R`标量`, 'sum over j of e to the sim of q i and p i j minus', R`形式与 InfoNCE 完全相同（$n+1$ 选 1）`],
+          }, { say: 'L equals minus log of e to the sim of q i, p i plus, over that same term plus the sum over j of e to the sim of q i, p i j minus.', cite: R`Eq. (2)，§3.2。` }),
+          T`**In-batch negatives**：一个 batch 有 $B$ 个问题，$Q,P\in\mathbb{R}^{B\times d}$，$S=QP^T\in\mathbb{R}^{B\times B}$。第 $i$ 行是问题 $i$ 对 $B$ 个段落的分数，对角线为正例，其余 $B-1$ 个为负例——与 CLIP 的 logits 矩阵是同一结构（但只做行方向）。`,
+          CITE({ title: 'Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks', authors: 'Lewis, Perez, Piktus, Petroni, Karpukhin, Goyal, et al.', year: 2020, venue: 'NeurIPS 2020', where: '§2.1–2.4（公式均无编号）', url: 'https://arxiv.org/abs/2005.11401' }),
+          D(R`⟦pr:p_\eta(z\mid x)⟧ ⟦prop:\propto⟧ \exp\big(⟦d:\mathbf{d}(z)⟧^\top⟦q:\mathbf{q}(x)⟧\big),\qquad \mathbf{d}(z)=\mathrm{BERT}_d(z),\ \ \mathbf{q}(x)=\mathrm{BERT}_q(x)`, {
+            pr: [R`检索器：给定查询，文档的分布`, R`文档集合上的分布`, 'p eta of z given x', R`$\eta$ 是检索器参数；$z$ 是**隐变量**`],
+            prop: [R`正比（省略归一化）`, '—', 'is proportional to', R`归一化常数是对所有文档求和——实际只在检索到的 top-$k$ 上计算`],
+            d: [R`文档向量`, R`$\mathbb{R}^{768}$`, 'd of z', R`DPR 的文档编码器；**训练中冻结**`],
+            q: [R`查询向量`, R`$\mathbb{R}^{768}$`, 'q of x', R`DPR 的问题编码器；微调`],
+          }, { say: 'p eta of z given x is proportional to exp of d of z transpose q of x.', gist: R`这就是 DPR 的 softmax 打分。求 top-$k(p_\eta(\cdot\mid x))$ 是一个 MIPS 问题。`, cite: R`§2.2。` }),
+          D(R`\begin{aligned}⟦seq:p_{\text{RAG-Sequence}}(y\mid x)⟧ &\approx ⟦sumz:\sum_{z\in\text{top-}k(p(\cdot\mid x))}⟧ ⟦pz:p_\eta(z\mid x)⟧\,⟦py:p_\theta(y\mid x,z)⟧\\ &= \sum_{z\in\text{top-}k(p(\cdot\mid x))}p_\eta(z\mid x)⟦prodi:\prod_{i}^{N}⟧⟦tok:p_\theta(y_i\mid x,z,y_{1:i-1})⟧\end{aligned}`, {
+            seq: [R`RAG-Sequence：整句共用一篇文档`, R`$[0,1]$`, 'p RAG sequence of y given x', '—'],
+            sumz: [R`对检索到的文档**边缘化**`, R`$k$ 项求和`, 'sum over z in top k of p of dot given x', R`$\approx$：只对 top-$k$ 求和，截断了其余文档`],
+            pz: [R`文档的检索概率`, R`标量`, 'p eta of z given x', R`作为隐变量的“先验”权重`],
+            py: [R`给定文档时生成整句的概率`, R`标量`, 'p theta of y given x, z', R`$\theta$：生成器 BART 的参数（参数化记忆）`],
+            prodi: [R`对输出 token 连乘`, R`$N$ 个 token`, 'product over i up to N', R`原文写 $\prod_i^N$（下限省略了 $=1$）`],
+            tok: [R`逐 token 生成概率`, R`标量`, 'p theta of y i given x, z, y one to i minus one', R`$y_{1:i-1}$：已生成的前缀`],
+          }, { say: 'p RAG sequence of y given x is approximately the sum over the top k documents z of p eta of z given x times p theta of y given x and z, which equals the sum over z of p eta of z given x times the product over i of p theta of y i given x, z, y one to i minus one.', cite: R`§2.1 RAG-Sequence。` }),
+          D(R`p_{\text{RAG-Token}}(y\mid x) \approx ⟦prod:\prod_{i}^{N}⟧\ ⟦sum:\sum_{z\in\text{top-}k(p(\cdot\mid x))}p_\eta(z\mid x)\,p_\theta(y_i\mid x,z,y_{1:i-1})⟧`, {
+            prod: [R`连乘在**外**`, R`$N$ 个因子`, 'product over i', R`每个 token 单独边缘化`],
+            sum: [R`每个 token 的文档混合分布`, R`标量`, 'sum over z of p eta of z given x times p theta of y i given x, z, y one to i minus one', R`第 $i$ 个 token 可以“取材于”不同文档`],
+          }, { say: 'p RAG token of y given x is approximately the product over i of the sum over top k documents z of p eta of z given x times p theta of y i given x, z, y one to i minus one.', gist: R`与 RAG-Sequence 的唯一区别：$\sum_z$ 与 $\prod_i$ 的顺序。$\sum\prod\ne\prod\sum$。`, cite: R`§2.1 RAG-Token。` }),
+          NOTE('eng', R`对 agent 记忆 / 检索系统的直接启示：
+- **检索 = 对隐变量 $z$ 的边缘化**。训练目标是 $-\log p(y_j\mid x_j)$（§2.4），没有“哪篇文档该被检索”的监督；梯度通过 $p_\eta(z\mid x)$ 流回查询编码器——生成器用得上的文档会被调高检索分。
+- **文档编码器与索引冻结**，只微调 $\mathrm{BERT}_q$ 和生成器：更新文档编码器意味着重建整个索引（REALM 的做法），代价高且非必要。记忆库很大时，优先只调查询侧。
+- $\text{top-}k$ 截断意味着 $k$ 之外的文档概率质量被直接丢弃；实现中通常在检索到的 $k$ 篇上做 softmax 重新归一化。原文训练时 $k\in\{5,10\}$。
+- 点积打分（未归一化）≠ 余弦：向量模长会影响排序。若编码器输出已 $\ell_2$ 归一化，二者等价，与 L2 距离排序也一致。
+- 原文附录 G 写索引为“21M 728 dimensional vectors”（与其给出的 15.3B 个数值自洽），但 DPR 的 BERT-base 编码器输出是 768 维——很可能是笔误，读到时以 DPR 的 $d=768$ 为准。`),
+          MC({ k: '读式', q: R`RAG-Sequence 与 RAG-Token 的数学区别是什么？`, o: [R`Sequence 是 $\sum_z\prod_i$（整句共用一篇文档再混合）；Token 是 $\prod_i\sum_z$（每个 token 各自混合）`, R`Sequence 用点积，Token 用余弦`, R`Token 只检索一篇文档`, R`两者在数学上相同，只是解码不同`], a: 0, e: R`求和与连乘的顺序不同，结果一般不相等。当输出只有一个 token（分类）时，两者等价——原文也指出了这一点。` }),
+          NUM({ k: '计算', q: R`检索到 2 篇文档，$p_\eta=0.5,0.5$。输出 2 个 token：文档 1 下 $p_\theta(y_1)=0.8,\ p_\theta(y_2\mid y_1)=0.9$；文档 2 下 $p_\theta(y_1)=0.2,\ p_\theta(y_2\mid y_1)=0.1$。求 $p_{\text{RAG-Token}}(y\mid x)$。`, a: 0.25, tol: 0.001, e: R`Token：$(0.5\cdot0.8+0.5\cdot0.2)\times(0.5\cdot0.9+0.5\cdot0.1)=0.5\times0.5=0.25$。对照 Sequence：$0.5\cdot(0.8\cdot0.9)+0.5\cdot(0.2\cdot0.1)=0.36+0.01=0.37$。Sequence 奖励“一篇文档从头支持到尾”。` }),
+          NUM({ k: '计算', q: R`DPR 使用 in-batch negatives，batch 中 $B=128$ 个问题。仅计 batch 内的其他正段落，每个问题有多少个负例？`, a: 127, tol: 0.5, e: R`$S=QP^T$ 的每行有 1 个正例和 $B-1=127$ 个负例。一次矩阵乘法得到 $B^2$ 个问答对的分数。（原文最佳模型另加 1 个 BM25 难负例。）` }),
+          MC({ k: '读式', q: R`DPR 为什么坚持使用可分解的 $\mathrm{sim}(q,p)=E_Q(q)^\intercal E_P(p)$，而不用交叉注意力打分？`, o: [R`段落表示可以离线预计算并建索引，在线只需编码问题 + MIPS`, R`交叉注意力在数学上无法训练`, R`点积总是比交叉注意力更准确`, R`为了减少问题编码器的参数`], a: 0, e: R`原文 §3.1：“the similarity function needs to be decomposable so that the representations of the collection of passages can be pre-computed.” 交叉编码器需要对每个 (问题, 段落) 对跑一次模型，无法扩展到 2100 万段落。` }),
+        ],
+      },
+    ],
+    checkpoint: [
+      MC({ t: ['9a'], k: '形状', q: R`Eq. (1) 中 $Q\in\mathbb{R}^{n\times d_k}$，$K\in\mathbb{R}^{m\times d_k}$，$V\in\mathbb{R}^{m\times d_v}$。$\mathrm{Attention}(Q,K,V)$ 的形状？`, o: [R`$n\times d_v$`, R`$m\times d_v$`, R`$n\times m$`, R`$d_k\times d_v$`], a: 0, e: R`$\mathrm{softmax}(QK^T/\sqrt{d_k})\in\mathbb{R}^{n\times m}$，乘 $V$ 得 $n\times d_v$：每个 query 一行输出。` }),
+      NUM({ t: ['9a'], k: '计算', q: R`按论文规则 $d_k=d_v=d_{\text{model}}/h$。若 $d_{\text{model}}=1024$、$h=16$，每个头的 $d_k$ 是多少？`, a: 64, tol: 0.5, e: R`$1024/16=64$。论文 big 模型正是这一设定（Table 3），与 base 的 $512/8$ 相同。` }),
+      NUM({ t: ['9b'], k: '计算', q: R`Adam 的高效写法 $\alpha_t=\alpha\cdot\sqrt{1-\beta_2^t}/(1-\beta_1^t)$。默认 $\beta_1=0.9,\beta_2=0.999$，$t=1$ 时 $\alpha_1/\alpha$ 是多少？`, a: 0.316228, tol: 0.001, e: R`$\sqrt{1-0.999}/(1-0.9)=\sqrt{0.001}/0.1\approx0.0316/0.1=0.316$。它把两个偏差校正合并成一个标量，作用在未校正的 $m_t/(\sqrt{v_t}+\hat\epsilon)$ 上。` }),
+      MC({ t: ['9b'], k: '读式', q: R`AdamW 第 12 行 $\theta_t\leftarrow\theta_{t-1}-\eta_t\big(\alpha\hat m_t/(\sqrt{\hat v_t}+\epsilon)+\lambda\theta_{t-1}\big)$ 中，每步参数被乘以的衰减因子是？（只看衰减项）`, o: [R`$1-\eta_t\lambda$`, R`$1-\alpha\lambda$`, R`$1-\eta_t\alpha\lambda$`, R`$1-\lambda/\sqrt{\hat v_t}$`], a: 0, e: R`展开：$\theta_{t-1}-\eta_t\lambda\theta_{t-1}=(1-\eta_t\lambda)\theta_{t-1}$。$\alpha$ 只乘 Adam 步；也不被 $\sqrt{\hat v_t}$ 除——这正是“解耦”。` }),
+      NUM({ t: ['9c'], k: '计算', q: R`一个 $4096\times4096$ 的权重加秩 $r=16$ 的 LoRA。可训练参数有多少个？`, a: 131072, tol: 0.5, e: R`$r(d+k)=16\times8192=131{,}072$，约为原矩阵 $4096^2\approx1678$ 万的 $0.78\%$。` }),
+      MC({ t: ['9c'], k: '读式', q: R`RoPE 中 $\boldsymbol q_m^\top\boldsymbol k_n=\boldsymbol x_m^\top\boldsymbol W_q^\top\boldsymbol R^d_{\Theta,n-m}\boldsymbol W_k\boldsymbol x_n$。把 query 与 key 的位置同时加 5，分数会怎样？`, o: [R`不变`, R`乘以 $e^{5i\theta}$`, R`变为原来的 5 倍`, R`取决于 $d$`], a: 0, e: R`$(n+5)-(m+5)=n-m$，$\boldsymbol R^d_{\Theta,n-m}$ 不变。注意力分数只依赖相对位置。` }),
+      MC({ t: ['9d'], k: '读式', q: R`VAE Eq. (3) 中哪一项把编码分布拉向先验？`, o: [R`$-D_{KL}(q_{\boldsymbol\phi}(\mathbf z\mid\mathbf x^{(i)})\,\|\,p_{\boldsymbol\theta}(\mathbf z))$`, R`$\mathbb{E}_{q_{\boldsymbol\phi}}[\log p_{\boldsymbol\theta}(\mathbf x^{(i)}\mid\mathbf z)]$`, R`$\log p_{\boldsymbol\theta}(\mathbf x^{(i)})$`, R`$D_{KL}(q_{\boldsymbol\phi}\,\|\,p_{\boldsymbol\theta}(\mathbf z\mid\mathbf x^{(i)}))$`], a: 0, e: R`最大化 $\mathcal L$ 即最小化到先验 $p_{\boldsymbol\theta}(\mathbf z)$ 的 KL（正则项）；第二项是重建。最后一个选项是 Eq. (1) 中的“间隙”，不在 Eq. (3) 里。` }),
+      NUM({ t: ['9d'], k: '计算', q: R`DDPM 中 $\bar\alpha_t=0.25$。由 Eq. (4)，$\mathbf x_t=a\,\mathbf x_0+b\,\boldsymbol\epsilon$ 中的 $b$ 是多少？`, a: 0.866025, tol: 0.002, e: R`$b=\sqrt{1-\bar\alpha_t}=\sqrt{0.75}\approx0.866$，$a=\sqrt{0.25}=0.5$。` }),
+      MC({ t: ['9d'], k: '读式', q: R`DDPM 的 $L_{\mathrm{simple}}$（Eq. 14）中，哪些量在期望里被采样？`, o: [R`$t$、$\mathbf x_0$、$\boldsymbol\epsilon$`, R`只有 $\boldsymbol\epsilon$`, R`$\theta$ 与 $t$`, R`$\bar\alpha_t$`], a: 0, e: R`$t\sim\mathrm{Uniform}(\{1,\dots,T\})$，$\mathbf x_0\sim q(\mathbf x_0)$，$\boldsymbol\epsilon\sim\mathcal N(\mathbf 0,\mathbf I)$（Algorithm 1）。$\bar\alpha_t$ 由 $t$ 确定。` }),
+      NUM({ t: ['9e'], k: '计算', q: R`PPO：$\hat A_t=-2$，$r_t(\theta)=1.3$，$\epsilon=0.2$。$\min(r_t\hat A_t,\ \mathrm{clip}(r_t,1-\epsilon,1+\epsilon)\hat A_t)$ 是多少？`, a: -2.6, tol: 0.001, e: R`未裁剪 $-2.6$，裁剪 $1.2\times(-2)=-2.4$，取较小者 $-2.6$。优势为负而比率变大，是让目标变差的方向，所以**不**裁剪，梯度保留。` }),
+      NUM({ t: ['9e'], k: '计算', q: R`DPO 隐式奖励 $\hat r_\theta(x,y)=\beta\log\frac{\pi_\theta(y\mid x)}{\pi_{\text{ref}}(y\mid x)}$。$\beta=0.1$，且 $\pi_\theta(y\mid x)/\pi_{\text{ref}}(y\mid x)=e^{2}$。$\hat r_\theta$ 是多少？`, a: 0.2, tol: 0.001, e: R`$0.1\times\log e^2=0.2$。只有隐式奖励的**差**进入损失。` }),
+      MC({ t: ['9e'], k: '读式', q: R`InstructGPT Eq. (2) 的方括号里 $-\beta\log(\pi_\phi^{\mathrm{RL}}(y\mid x)/\pi^{\mathrm{SFT}}(y\mid x))$，在 $y\sim\pi_\phi^{\mathrm{RL}}$ 下取期望后等于？`, o: [R`$-\beta\,\mathrm{KL}(\pi_\phi^{\mathrm{RL}}(\cdot\mid x)\,\|\,\pi^{\mathrm{SFT}}(\cdot\mid x))$`, R`$-\beta\,\mathrm{KL}(\pi^{\mathrm{SFT}}\,\|\,\pi_\phi^{\mathrm{RL}})$`, R`$-\beta$ 乘交叉熵`, R`0`], a: 0, e: R`$\mathbb{E}_{y\sim p}[\log p(y)/q(y)]=\mathrm{KL}(p\,\|\,q)$，这里 $p=\pi^{\mathrm{RL}}$（采样分布）。所以是“反向”KL：从当前策略采样。` }),
+      NUM({ t: ['9f'], k: '计算', q: R`InfoNCE 每组 $N=1024$ 个样本（1 正 + 1023 负）。互信息下界 $\log N-\mathcal L_N$ 的上限是多少 nat？`, a: 6.931472, tol: 0.01, e: R`$\ln1024=10\ln2\approx6.93$ nat（10 bit）。` }),
+      MC({ t: ['9f'], k: '形状', q: R`DPR 中 $Q,P\in\mathbb{R}^{B\times d}$，$S=QP^T$。$S$ 的形状与正例位置？`, o: [R`$B\times B$，正例在对角线`, R`$d\times d$，正例在对角线`, R`$B\times d$`, R`$B\times B$，正例在第一列`], a: 0, e: R`第 $i$ 行是问题 $i$ 对 batch 内 $B$ 个段落的打分，第 $i$ 个段落是它自己的正段落。` }),
+      MC({ t: ['9f'], k: '读式', q: R`RAG 写 $p_\eta(z\mid x)\propto\exp(\mathbf d(z)^\top\mathbf q(x))$。关于“$\propto$”，正确的是：`, o: [R`省略的归一化常数只依赖 $x$；在 top-$k$ 近似下，实际只在检索到的文档上归一化`, R`说明 $p_\eta$ 不是概率分布`, R`省略的常数依赖 $z$`, R`等价于等号`], a: 0, e: R`$\propto$ 对 $z$ 成立，省略的是 $1/\sum_{z'}\exp(\mathbf d(z')^\top\mathbf q(x))$——只依赖 $x$。对 2100 万文档求和不现实，所以只在 top-$k$ 上计算。` }),
+    ],
+  });
+})();

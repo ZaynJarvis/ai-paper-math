@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AI 论文数学</title>
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f54c8'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' font-style='italic' fill='white' text-anchor='middle'%3E%E2%88%87%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="assets/css/app.css">
+<script>
+  // set theme before first paint to avoid a flash
+  try { var s = JSON.parse(localStorage.getItem('aimc:v1') || '{}'); document.documentElement.dataset.theme = s.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch (e) {}
+</script>
+</head>
+<body>
+<header class="top">
+  <button id="menu" class="icon" type="button" aria-label="目录">
+    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+  </button>
+  <a class="brand" href="#/">AI 论文数学</a>
+  <nav class="top-l">
+    <a href="#/ref">速查</a>
+    <a href="#/review">复习</a>
+    <a href="#/map">掌握度</a>
+  </nav>
+  <button id="theme" class="icon" type="button" aria-label="切换明暗主题" title="切换主题 (t)">
+    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 3.8a6.2 6.2 0 0 1 0 12.4z" fill="currentColor"/></svg>
+  </button>
+</header>
+<div class="shell">
+  <aside id="nav" aria-label="课程目录"></aside>
+  <div id="scrim"></div>
+  <main id="main" tabindex="-1"></main>
+</div>
+<noscript><p style="padding:2rem">需要启用 JavaScript。</p></noscript>
+
+<script defer src="assets/vendor/katex/katex.min.js"></script>
+<script defer src="assets/js/def.js"></script>
+<!-- content -->
+<script defer src="content/course.js"></script>
+<script defer src="content/m0.js"></script>
+<script defer src="content/m1.js"></script>
+<script defer src="content/m2.js"></script>
+<script defer src="content/m3.js"></script>
+<script defer src="content/m4.js"></script>
+<script defer src="content/m5.js"></script>
+<script defer src="content/m6.js"></script>
+<script defer src="content/m7.js"></script>
+<script defer src="content/m8.js"></script>
+<script defer src="content/m9.js"></script>
+<script defer src="content/notation.js"></script>
+<script defer src="content/diagnostic.js"></script>
+<script defer src="content/exam.js"></script>
+<!-- engine -->
+<script defer src="assets/js/ui.js"></script>
+<script defer src="assets/js/widgets/base.js"></script>
+<script defer src="assets/js/widgets/w-m2.js"></script>
+<script defer src="assets/js/widgets/w-m3.js"></script>
+<script defer src="assets/js/widgets/w-m4.js"></script>
+<script defer src="assets/js/widgets/w-m5.js"></script>
+<script defer src="assets/js/widgets/w-m6.js"></script>
+<script defer src="assets/js/widgets/w-m7.js"></script>
+<script defer src="assets/js/widgets/w-m8.js"></script>
+<script defer src="assets/js/widgets/w-m9.js"></script>
+<script defer src="assets/js/app.js"></script>
+</body>
+</html>

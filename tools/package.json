@@ -1,0 +1,13 @@
+{
+  "name": "ai-math-course-tools",
+  "private": true,
+  "description": "Validation and browser tests for the static course. Not needed to view the site.",
+  "scripts": {
+    "validate": "node validate.js",
+    "test": "node validate.js --quiet && node browser-test.js"
+  },
+  "dependencies": {
+    "katex": "0.19.1",
+    "playwright-core": "^1.50.0"
+  }
+}
